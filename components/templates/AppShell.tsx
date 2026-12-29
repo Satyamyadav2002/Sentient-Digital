@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Sidebar } from "@/components/organisms/Sidebar";
 import { TopBar } from "@/components/organisms/TopBar";
 import { ToastViewport } from "@/components/molecules/Toast";
+import { FinanceCopilot } from "@/components/organisms/FinanceCopilot";
 import { useFinanceStore } from "@/lib/store";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -37,6 +38,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </motion.main>
       </div>
       <ToastViewport />
+      <FinanceCopilot />
     </div>
   );
 }

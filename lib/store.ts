@@ -11,6 +11,13 @@ import {
   ExpenseClaim,
   FinanceSettings,
   FinanceStateData,
+  GoodsReceivedNote,
+  GrnLineItem,
+  PaymentRun,
+  PaymentRunItem,
+  PoLineItem,
+  PoStatus,
+  PurchaseOrder,
   ToastMessage,
 } from "./types";
 import { createInitialSeedState } from "./seed";
@@ -112,9 +119,44 @@ export interface FinanceStore extends FinanceStateData {
   rejectExpense: (id: string, comment?: string) => void;
   reimburseExpense: (id: string) => void;
 
-  // Settings
+  // Settings & V2 actions
   updateSettings: (patch: Partial<FinanceSettings>) => void;
   resetDemoData: () => void;
+
+  // PO & GRN
+  createPurchaseOrder: (input: {
+    vendor: string;
+    vendorEmail: string;
+    gstin: string;
+    expectedDate: string;
+    gstRate: number;
+    items: Omit<PoLineItem, "id">[];
+    notes?: string;
+  }) => PurchaseOrder;
+  updatePoStatus: (id: string, status: PoStatus) => void;
+  recordGrn: (input: {
+    poId: string;
+    receivedBy: string;
+    items: GrnLineItem[];
+    note?: string;
+  }) => GoodsReceivedNote | null;
+
+  // Payment Runs
+  createPaymentRun: (
+    invoiceIds: string[],
+    tdsRateByInvoice: Record<string, number>
+  ) => PaymentRun | null;
+  approvePaymentRun: (id: string) => void;
+  rejectPaymentRun: (id: string) => void;
+  markPaymentRunPaid: (id: string) => void;
+
+  // Compliance
+  requestItcCorrection: (id: string) => void;
+  markFilingFiled: (id: string) => void;
+
+  // Alerts
+  markAlertRead: (id: string) => void;
+  markAllAlertsRead: (ids: string[]) => void;
 }
 
 const seed = createInitialSeedState();
@@ -211,6 +253,7 @@ export const useFinanceStore = create<FinanceStore>()(
           approvalLevel,
           source,
           confidence,
+          submittedAt: nowIso(),
           lineItems: cleanDesc
             ? [
                 {
@@ -299,7 +342,7 @@ export const useFinanceStore = create<FinanceStore>()(
 
         set((s) => ({
           apInvoices: [invoice, ...s.apInvoices],
-          activities: [activity, ...s.activities.slice(0, 19)],
+          activities: [activity, ...s.activities.slice(0, 199)],
           lastUpdated: nowIso(),
         }));
 
@@ -350,7 +393,7 @@ export const useFinanceStore = create<FinanceStore>()(
                 }
               : i
           ),
-          activities: [activity, ...s.activities.slice(0, 19)],
+          activities: [activity, ...s.activities.slice(0, 199)],
           lastUpdated: nowIso(),
         }));
         get().pushToast({
@@ -401,7 +444,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "success",
               href: "/payables",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -446,7 +489,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "danger",
               href: `/invoices/${id}`,
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -490,7 +533,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "accent",
               href: `/invoices/${id}`,
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -545,7 +588,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "success",
               href: `/invoices/${id}`,
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -622,7 +665,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: effectiveMatched ? "success" : "warning",
               href: `/invoices/${id}`,
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -685,7 +728,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "accent",
               href: "/receivables",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -732,7 +775,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "accent",
               href: "/receivables",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: ts,
         }));
@@ -793,7 +836,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "success",
               href: "/receivables",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -822,7 +865,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "success",
               href: "/reconciliation",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -895,7 +938,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "accent",
               href: "/reconciliation",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -930,7 +973,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "accent",
               href: "/reconciliation",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -959,6 +1002,7 @@ export const useFinanceStore = create<FinanceStore>()(
           withinPolicy,
           status: autoApprove ? "Approved" : "Pending Approval",
           approvalLevel,
+          submittedAt: nowIso(),
           timeline: [
             {
               id: uid("et"),
@@ -987,7 +1031,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: withinPolicy ? "accent" : "warning",
               href: "/expenses",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -1033,7 +1077,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "success",
               href: "/expenses",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -1078,7 +1122,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "danger",
               href: "/expenses",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -1121,7 +1165,7 @@ export const useFinanceStore = create<FinanceStore>()(
               tone: "success",
               href: "/expenses",
             },
-            ...s.activities.slice(0, 19),
+            ...s.activities.slice(0, 199),
           ],
           lastUpdated: nowIso(),
         }));
@@ -1166,7 +1210,7 @@ export const useFinanceStore = create<FinanceStore>()(
                 tone: "accent",
                 href: "/settings",
               },
-              ...s.activities.slice(0, 19),
+              ...s.activities.slice(0, 199),
             ],
             lastUpdated: nowIso(),
           };
@@ -1180,17 +1224,441 @@ export const useFinanceStore = create<FinanceStore>()(
 
       resetDemoData: () => {
         const fresh = createInitialSeedState();
+        const resetEvent: ActivityEvent = {
+          id: uid("act"),
+          timestamp: nowIso(),
+          actor: "Demo User",
+          title: "Demo data reset to seed",
+          description: "All invoices, POs, GRNs, payment runs, alerts & settings restored",
+          module: "Settings",
+          tone: "neutral",
+          href: "/settings",
+        };
         set({
           ...fresh,
+          activities: [resetEvent, ...fresh.activities].slice(0, 200),
           globalSearch: "",
           toasts: [],
         });
         get().pushToast({
           title: "Demo data restored",
-          description: "All seed invoices, matches & settings reset",
+          description: "All seed modules, matches, POs & alerts reset",
           tone: "info",
         });
       },
+
+      createPurchaseOrder: (input) => {
+        const state = get();
+        const nextNo = 451 + state.purchaseOrders.length;
+        const poNumber = `PO-26-${nextNo}`;
+        const id = uid("po");
+        const po: PurchaseOrder = {
+          id,
+          poNumber,
+          vendor: input.vendor.trim(),
+          vendorEmail: input.vendorEmail.trim(),
+          gstin: input.gstin.trim().toUpperCase(),
+          issueDate: DEMO_TODAY,
+          expectedDate: input.expectedDate,
+          gstRate: input.gstRate,
+          status: "Sent",
+          items: input.items.map((it) => ({ ...it, id: uid("pol") })),
+          notes: input.notes?.trim() || undefined,
+          createdAt: nowIso(),
+        };
+        const subtotal = po.items.reduce((s, i) => s + i.qty * i.rate, 0);
+        const gst = calculateGst(subtotal, po.gstRate);
+        set((s) => ({
+          purchaseOrders: [po, ...s.purchaseOrders],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Procurement Desk",
+              title: `Purchase order created — ${po.vendor}`,
+              description: `${poNumber} · ${formatINR(gst.totalAmount)} (${po.items.length} items)`,
+              module: "PO/GRN",
+              tone: "accent",
+              href: "/purchase-orders",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `PO ${poNumber} created`,
+          description: `${po.vendor} · ${formatINR(gst.totalAmount)}`,
+          tone: "success",
+        });
+        return po;
+      },
+
+      updatePoStatus: (id, status) => {
+        const po = get().purchaseOrders.find((p) => p.id === id);
+        if (!po) return;
+        set((s) => ({
+          purchaseOrders: s.purchaseOrders.map((p) =>
+            p.id === id ? { ...p, status } : p
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Procurement Desk",
+              title: `PO ${po.poNumber} marked ${status}`,
+              description: po.vendor,
+              module: "PO/GRN",
+              tone: status === "Closed" ? "success" : "accent",
+              href: "/purchase-orders",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `${po.poNumber} updated`,
+          description: `Status set to ${status}`,
+          tone: "info",
+        });
+      },
+
+      recordGrn: (input) => {
+        const state = get();
+        const po = state.purchaseOrders.find((p) => p.id === input.poId);
+        if (!po) return null;
+        const grnNumber = `GRN-${910 + state.grns.length}`;
+        const grn: GoodsReceivedNote = {
+          id: uid("grn"),
+          grnNumber,
+          poId: po.id,
+          poNumber: po.poNumber,
+          date: DEMO_TODAY,
+          receivedBy: input.receivedBy.trim() || "Warehouse Ops",
+          items: input.items,
+          note: input.note?.trim() || undefined,
+        };
+        const allGrns = [grn, ...state.grns.filter((g) => g.poId === po.id)];
+        const fullyReceived = po.items.every((line) => {
+          const totalRec = allGrns.reduce(
+            (sum, g) =>
+              sum +
+              g.items
+                .filter((gi) => gi.poLineId === line.id)
+                .reduce((ls, gi) => ls + gi.receivedQty, 0),
+            0
+          );
+          return totalRec >= line.qty;
+        });
+        const nextStatus: PoStatus = fullyReceived ? "Received" : "Partially Received";
+
+        set((s) => ({
+          grns: [grn, ...s.grns],
+          purchaseOrders: s.purchaseOrders.map((p) =>
+            p.id === po.id ? { ...p, status: nextStatus } : p
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: grn.receivedBy,
+              title: `GRN ${grnNumber} recorded for ${po.poNumber}`,
+              description: `${po.vendor} · PO status → ${nextStatus}`,
+              module: "PO/GRN",
+              tone: "success",
+              href: "/purchase-orders",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `GRN ${grnNumber} recorded`,
+          description: `${po.poNumber} is now ${nextStatus}`,
+          tone: "success",
+        });
+        return grn;
+      },
+
+      createPaymentRun: (invoiceIds, tdsRateByInvoice) => {
+        const state = get();
+        const selected = state.apInvoices.filter(
+          (i) =>
+            invoiceIds.includes(i.id) &&
+            (i.status === "Approved" || i.status === "Scheduled")
+        );
+        if (selected.length === 0) return null;
+
+        const items: PaymentRunItem[] = selected.map((inv) => {
+          const rate = tdsRateByInvoice[inv.id] ?? 0;
+          const tdsAmount = rate > 0 ? Math.round((inv.taxableAmount * rate) / 100) : 0;
+          const netAmount = Math.max(0, inv.totalAmount - tdsAmount);
+          return {
+            invoiceId: inv.id,
+            invoiceNo: inv.invoiceNo,
+            vendor: inv.vendor,
+            gstin: inv.gstin,
+            category: inv.category,
+            grossAmount: inv.totalAmount,
+            tdsRatePct: rate,
+            tdsAmount,
+            netAmount,
+            method: netAmount >= 200000 ? "RTGS" : "NEFT",
+          };
+        });
+
+        const grossTotal = items.reduce((s, i) => s + i.grossAmount, 0);
+        const tdsTotal = items.reduce((s, i) => s + i.tdsAmount, 0);
+        const netTotal = items.reduce((s, i) => s + i.netAmount, 0);
+        const runNo = `PR-26-${String(15 + state.paymentRuns.length).padStart(3, "0")}`;
+
+        const run: PaymentRun = {
+          id: uid("pr"),
+          runNo,
+          date: DEMO_TODAY,
+          createdAt: nowIso(),
+          submittedAt: nowIso(),
+          status: "Pending Approval",
+          approvalLevel: getApprovalLevel(netTotal, state.settings),
+          items,
+          grossTotal,
+          tdsTotal,
+          netTotal,
+        };
+
+        set((s) => ({
+          paymentRuns: [run, ...s.paymentRuns],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Treasury Desk",
+              title: `Payment run created — ${runNo}`,
+              description: `${items.length} bills · Gross ${formatINR(grossTotal)} · TDS ${formatINR(tdsTotal)} · Net ${formatINR(netTotal)}`,
+              module: "Payments",
+              tone: "accent",
+              href: "/payables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `Payment run ${runNo} created`,
+          description: `${items.length} bills queued · Net ${formatINR(netTotal)}`,
+          tone: "success",
+        });
+        return run;
+      },
+
+      approvePaymentRun: (id) => {
+        const run = get().paymentRuns.find((r) => r.id === id);
+        if (!run) return;
+        set((s) => ({
+          paymentRuns: s.paymentRuns.map((r) =>
+            r.id === id ? { ...r, status: "Draft" } : r
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Finance Reviewer",
+              title: `Approved payment run ${run.runNo}`,
+              description: `Ready to execute net payout ${formatINR(run.netTotal)}`,
+              module: "Payments",
+              tone: "success",
+              href: "/payables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `${run.runNo} approved`,
+          description: "Ready to execute & mark paid",
+          tone: "success",
+        });
+      },
+
+      rejectPaymentRun: (id) => {
+        const run = get().paymentRuns.find((r) => r.id === id);
+        if (!run) return;
+        set((s) => ({
+          paymentRuns: s.paymentRuns.filter((r) => r.id !== id),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Finance Reviewer",
+              title: `Cancelled payment run ${run.runNo}`,
+              description: `${run.items.length} bills returned to Approved queue`,
+              module: "Payments",
+              tone: "warning",
+              href: "/approvals",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `${run.runNo} rejected`,
+          description: "Invoices remain Approved in payables",
+          tone: "warning",
+        });
+      },
+
+      markPaymentRunPaid: (id) => {
+        const run = get().paymentRuns.find((r) => r.id === id);
+        if (!run || run.status === "Paid") return;
+        const paidAt = nowIso();
+        const itemMap = new Map(run.items.map((it) => [it.invoiceId, it]));
+
+        const newBankLines = run.items.map((it) => ({
+          id: uid("bk-pr"),
+          date: DEMO_TODAY,
+          description: `${it.method} DR ${it.vendor.toUpperCase()} (${run.runNo})`,
+          reference: `${run.runNo}-${it.invoiceNo}`,
+          amount: it.netAmount,
+          type: "debit" as const,
+        }));
+        const newMatches = newBankLines.map((bk) => ({
+          id: `recon-${bk.id}`,
+          bankLineId: bk.id,
+          bookEntryId: null,
+          confidence: 0,
+          status: "unmatched" as const,
+          reason: `Expected bank debit from ${run.runNo} — reconcile statement`,
+        }));
+
+        set((s) => ({
+          paymentRuns: s.paymentRuns.map((r) =>
+            r.id === id ? { ...r, status: "Paid", paidAt } : r
+          ),
+          apInvoices: s.apInvoices.map((inv) => {
+            const it = itemMap.get(inv.id);
+            if (!it) return inv;
+            return {
+              ...inv,
+              status: "Paid",
+              paidDate: DEMO_TODAY,
+              payments: [
+                ...inv.payments,
+                {
+                  id: uid("pay"),
+                  date: DEMO_TODAY,
+                  amount: it.netAmount,
+                  method: it.method,
+                  reference: `${run.runNo}-${it.invoiceNo}`,
+                },
+              ],
+              timeline: [
+                ...inv.timeline,
+                {
+                  id: uid("tl"),
+                  timestamp: paidAt,
+                  actor: "Treasury Desk",
+                  action: `Paid in ${run.runNo} via ${it.method} (net ${formatINR(it.netAmount)}${it.tdsAmount > 0 ? `, TDS ${formatINR(it.tdsAmount)}` : ""})`,
+                  tone: "success",
+                },
+              ],
+            };
+          }),
+          bankLines: [...newBankLines, ...s.bankLines],
+          reconMatches: [...newMatches, ...s.reconMatches],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: paidAt,
+              actor: "Treasury Desk",
+              title: `Payment run paid — ${run.runNo}`,
+              description: `${run.items.length} invoices settled (net ${formatINR(run.netTotal)}) · expected lines added to Reconciliation`,
+              module: "Payments",
+              tone: "success",
+              href: "/reconciliation",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: paidAt,
+        }));
+        get().pushToast({
+          title: `${run.runNo} marked Paid`,
+          description: `${run.items.length} bills updated & expected bank lines queued`,
+          tone: "success",
+        });
+      },
+
+      requestItcCorrection: (id) => {
+        const mm = get().itcMismatches.find((m) => m.id === id);
+        if (!mm) return;
+        const ts = nowIso();
+        set((s) => ({
+          itcMismatches: s.itcMismatches.map((m) =>
+            m.id === id
+              ? { ...m, status: "Correction Requested", requestedAt: ts }
+              : m
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: ts,
+              actor: "Tax Compliance Desk",
+              title: `ITC correction requested — ${mm.vendor}`,
+              description: `${mm.invoiceNo} · ${mm.reason}`,
+              module: "Compliance",
+              tone: "warning",
+              href: "/reports?tab=compliance",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: ts,
+        }));
+        get().pushToast({
+          title: "Correction request logged",
+          description: `Sent to ${mm.vendor} for ${mm.invoiceNo} (simulated)`,
+          tone: "info",
+        });
+      },
+
+      markFilingFiled: (id) => {
+        const f = get().complianceFilings.find((x) => x.id === id);
+        if (!f) return;
+        const ref = `ARN${Math.floor(292612000000 + Math.random() * 899999)}`;
+        set((s) => ({
+          complianceFilings: s.complianceFilings.map((x) =>
+            x.id === id ? { ...x, status: "Filed", reference: ref } : x
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Tax Compliance Desk",
+              title: `Marked ${f.returnType} Filed (${f.period})`,
+              description: `ARN ${ref}`,
+              module: "Compliance",
+              tone: "success",
+              href: "/reports?tab=compliance",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `${f.returnType} marked Filed`,
+          description: `${f.period} · Ref ${ref}`,
+          tone: "success",
+        });
+      },
+
+      markAlertRead: (id) =>
+        set((s) => ({
+          readAlertIds: s.readAlertIds.includes(id)
+            ? s.readAlertIds
+            : [...s.readAlertIds, id],
+        })),
+
+      markAllAlertsRead: (ids) =>
+        set((s) => ({
+          readAlertIds: Array.from(new Set([...s.readAlertIds, ...ids])),
+        })),
     }),
     {
       name: STORAGE_KEY,
@@ -1210,11 +1678,34 @@ export const useFinanceStore = create<FinanceStore>()(
         bookEntries: state.bookEntries,
         reconMatches: state.reconMatches,
         expenses: state.expenses,
+        purchaseOrders: state.purchaseOrders,
+        grns: state.grns,
+        paymentRuns: state.paymentRuns,
+        complianceFilings: state.complianceFilings,
+        itcMismatches: state.itcMismatches,
+        readAlertIds: state.readAlertIds,
         misSeries: state.misSeries,
-        activities: state.activities,
+        activities: state.activities.slice(0, 200),
         settings: state.settings,
         lastUpdated: state.lastUpdated,
       }),
+      merge: (persistedState, currentState) => {
+        const p = (persistedState ?? {}) as Partial<FinanceStateData>;
+        return {
+          ...currentState,
+          ...p,
+          purchaseOrders: p.purchaseOrders ?? currentState.purchaseOrders,
+          grns: p.grns ?? currentState.grns,
+          paymentRuns: p.paymentRuns ?? currentState.paymentRuns,
+          complianceFilings: p.complianceFilings ?? currentState.complianceFilings,
+          itcMismatches: p.itcMismatches ?? currentState.itcMismatches,
+          readAlertIds: p.readAlertIds ?? currentState.readAlertIds,
+          settings: {
+            ...currentState.settings,
+            ...(p.settings ?? {}),
+          },
+        };
+      },
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);
       },

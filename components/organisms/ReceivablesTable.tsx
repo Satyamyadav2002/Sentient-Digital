@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Plus,
   Download,
@@ -15,6 +16,7 @@ import {
   calculateGst,
   computeArAging,
   generateReminderDraft,
+  slugifyParty,
 } from "@/lib/finance";
 import { ArInvoice } from "@/lib/types";
 import { arStatusTone } from "@/lib/ui";
@@ -233,7 +235,12 @@ export function ReceivablesTable() {
                       className="border-b border-hairline/80 transition-colors hover:bg-surface-hover"
                     >
                       <td className="px-4 py-3.5">
-                        <p className="font-medium text-ink">{inv.customer}</p>
+                        <Link
+                          href={`/customers/${slugifyParty(inv.customer)}`}
+                          className="font-medium text-ink hover:text-accent transition-colors"
+                        >
+                          {inv.customer}
+                        </Link>
                         <p className="mt-0.5 text-xs text-muted tabular-nums">
                           {inv.invoiceNo} · {inv.description}
                         </p>

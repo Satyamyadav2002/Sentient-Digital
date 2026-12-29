@@ -15,8 +15,13 @@ import {
 } from "lucide-react";
 import { ApInvoice } from "@/lib/types";
 import { apStatusTone } from "@/lib/ui";
-import { getPoMatchMeta } from "@/lib/finance";
+import {
+  getPoMatchMeta,
+  resolveThreeWayFromStore,
+  slugifyParty,
+} from "@/lib/finance";
 import { useFinanceStore } from "@/lib/store";
+import Link from "next/link";
 import { formatINR, formatRelativeTime, formatShortDate } from "@/lib/format";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -33,7 +38,14 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
   const scheduleApInvoice = useFinanceStore((s) => s.scheduleApInvoice);
   const markApPaid = useFinanceStore((s) => s.markApPaid);
   const attachPoGrn = useFinanceStore((s) => s.attachPoGrn);
+  const purchaseOrders = useFinanceStore((s) => s.purchaseOrders);
+  const grns = useFinanceStore((s) => s.grns);
   const companyName = useFinanceStore((s) => s.settings.companyName);
+  const { po: linkedPo, grn: linkedGrn } = resolveThreeWayFromStore(
+    invoice,
+    purchaseOrders,
+    grns
+  );
 
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleDate, setScheduleDate] = useState(
@@ -110,7 +122,14 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
             <Badge tone="neutral">Manual entry</Badge>
           )}
         </div>
-        <h1 className="text-2xl font-semibold text-ink">{invoice.vendor}</h1>
+        <h1 className="text-2xl font-semibold text-ink">
+          <Link
+            href={`/vendors/${slugifyParty(invoice.vendor)}`}
+            className="hover:text-accent transition-colors"
+          >
+            {invoice.vendor}
+          </Link>
+        </h1>
         <p className="text-sm text-muted tabular-nums">
           {invoice.invoiceNo} · Issued {formatShortDate(invoice.issueDate)} · Due{" "}
           {invoice.dueDate ? formatShortDate(invoice.dueDate) : "—"} · Approval:{" "}
@@ -323,6 +342,17 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
+            {linkedPo && linkedGrn && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent-border/70 bg-accent-soft/45 px-3 py-2 text-[11px] text-ink-secondary">
+                <span>
+                  Backed by store records: <strong className="text-ink">{linkedPo.poNumber}</strong> ({linkedPo.status}) ·{" "}
+                  <strong className="text-ink">{linkedGrn.grnNumber}</strong> (received by {linkedGrn.receivedBy})
+                </span>
+                <Link href="/purchase-orders" className="font-semibold text-accent hover:underline">
+                  View PO / GRN →
+                </Link>
+              </div>
+            )}
             <table className="w-full min-w-[540px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-hairline text-muted uppercase tracking-wider text-[10px]">

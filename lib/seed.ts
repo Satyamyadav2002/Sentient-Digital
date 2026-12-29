@@ -4,10 +4,15 @@ import {
   ArInvoice,
   BankLine,
   BookEntry,
+  ComplianceFiling,
   ExpenseClaim,
   FinanceSettings,
   FinanceStateData,
+  GoodsReceivedNote,
+  ItcMismatch,
   MonthlyMisPoint,
+  PaymentRun,
+  PurchaseOrder,
   ReconMatch,
 } from "./types";
 import {
@@ -26,6 +31,9 @@ export const DEFAULT_SETTINGS: FinanceSettings = {
   managerThreshold: 100000,
   autoApproveSmallInvoices: true,
   reminderTone: "polite",
+  cashAlertThreshold: 6500000, // ₹65,00,000
+  delegateApprovals: false,
+  delegateTo: "Priya Nair (Controller)",
 };
 
 function makeApInvoice(
@@ -113,6 +121,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       grnNumber: "GRN-884",
       poMatched: true,
       status: "Pending Approval",
+      submittedAt: "2026-12-23T10:15:00+05:30",
       confidence: 98,
       lineItems: [
         {
@@ -298,6 +307,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       grnNumber: "GRN-896",
       poMatched: true,
       status: "Pending Approval",
+      submittedAt: "2026-12-24T11:30:00+05:30",
       confidence: 94,
       lineItems: [
         {
@@ -914,6 +924,7 @@ export function createSeedExpenses(): ExpenseClaim[] {
       amount: 16400,
       receiptAttached: true,
       status: "Pending Approval",
+      submittedAt: "2026-12-22T18:10:00+05:30",
       timeline: [{ id: "et1", timestamp: "2026-12-22T18:10:00+05:30", actor: "Ananya Iyer", action: "Submitted claim with IndiGo receipt", tone: "accent" }],
     },
     {
@@ -927,6 +938,7 @@ export function createSeedExpenses(): ExpenseClaim[] {
       amount: 14850,
       receiptAttached: true,
       status: "Pending Approval",
+      submittedAt: "2026-12-21T09:30:00+05:30",
       timeline: [{ id: "et2", timestamp: "2026-12-21T09:30:00+05:30", actor: "Policy Bot", action: "Flagged: exceeds ₹12,000 limit by ₹2,850", tone: "warning" }],
     },
     {
@@ -1038,11 +1050,287 @@ export function createSeedMisSeries(): MonthlyMisPoint[] {
   ];
 }
 
+export function createSeedPurchaseOrders(): PurchaseOrder[] {
+  return [
+    {
+      id: "po-412",
+      poNumber: "PO-26-412",
+      vendor: "Amazon Web Services India",
+      vendorEmail: "billing-in@aws-demo.in",
+      gstin: "27AAICA3918J1Z5",
+      issueDate: "2026-12-01",
+      expectedDate: "2026-12-08",
+      gstRate: 18,
+      status: "Received",
+      items: [
+        { id: "pol-412-1", description: "EC2 & EKS Production Cluster (Mumbai ap-south-1)", qty: 1, rate: 118000 },
+        { id: "pol-412-2", description: "RDS PostgreSQL & S3 Glacier Storage", qty: 1, rate: 44000 },
+      ],
+      notes: "Monthly production cloud commitment",
+      createdAt: "2026-12-01T10:00:00+05:30",
+    },
+    {
+      id: "po-301",
+      poNumber: "PO-26-301",
+      vendor: "Prestige Tech Park Leasing",
+      vendorEmail: "rentals@prestige-demo.in",
+      gstin: "29AABCP4128M1Z2",
+      issueDate: "2026-11-25",
+      expectedDate: "2026-12-01",
+      gstRate: 18,
+      status: "Closed",
+      items: [
+        { id: "pol-301-1", description: "Office Suite 4B lease — Dec 2026 (4,200 sq ft)", qty: 1, rate: 245000 },
+        { id: "pol-301-2", description: "CAM & facility maintenance charges", qty: 1, rate: 35000 },
+      ],
+      createdAt: "2026-11-25T11:30:00+05:30",
+    },
+    {
+      id: "po-398",
+      poNumber: "PO-26-398",
+      vendor: "Delhivery Supply Chain Ltd",
+      vendorEmail: "billing@delhivery-demo.in",
+      gstin: "07AABCD7190P1Z9",
+      issueDate: "2026-11-20",
+      expectedDate: "2026-11-28",
+      gstRate: 18,
+      status: "Received",
+      items: [
+        { id: "pol-398-1", description: "Surface freight cartons (BLR → DEL)", qty: 40, rate: 950 },
+        { id: "pol-398-2", description: "Fuel surcharge & express handling fee", qty: 1, rate: 12000 },
+      ],
+      notes: "Contract rate card capped at ₹12,000 surcharge",
+      createdAt: "2026-11-20T09:15:00+05:30",
+    },
+    {
+      id: "po-429",
+      poNumber: "PO-26-429",
+      vendor: "Kaveri Precision Components",
+      vendorEmail: "sales@kaveripc.in",
+      gstin: "29AABCK5641L1Z8",
+      issueDate: "2026-12-08",
+      expectedDate: "2026-12-15",
+      gstRate: 18,
+      status: "Received",
+      items: [
+        { id: "pol-429-1", description: "CNC Aluminium Sensor Housings", qty: 120, rate: 1250 },
+        { id: "pol-429-2", description: "Anodised PCB Mounting Brackets", qty: 100, rate: 420 },
+      ],
+      createdAt: "2026-12-08T14:20:00+05:30",
+    },
+    {
+      id: "po-418",
+      poNumber: "PO-26-418",
+      vendor: "Narayanan & Co. Chartered Accountants",
+      vendorEmail: "billing@narayananca.in",
+      gstin: "29AABFN8412K1Z1",
+      issueDate: "2026-12-05",
+      expectedDate: "2026-12-12",
+      gstRate: 18,
+      status: "Received",
+      items: [
+        { id: "pol-418-1", description: "Q3 TDS filing & GSTR-2B reconciliation review", qty: 1, rate: 50000 },
+        { id: "pol-418-2", description: "Transfer pricing documentation update", qty: 1, rate: 25000 },
+      ],
+      createdAt: "2026-12-05T10:45:00+05:30",
+    },
+    {
+      id: "po-450",
+      poNumber: "PO-26-450",
+      vendor: "CloudPeak Infra Pvt. Ltd.",
+      vendorEmail: "billing@cloudpeak.in",
+      gstin: "27AABCC4829K1Z5",
+      issueDate: "2026-12-23",
+      expectedDate: "2027-01-04",
+      gstRate: 18,
+      status: "Sent",
+      items: [
+        { id: "pol-450-1", description: "Managed Kubernetes Staging Nodes", qty: 4, rate: 16500 },
+        { id: "pol-450-2", description: "Observability & Backup Add-on", qty: 1, rate: 12000 },
+      ],
+      notes: "Awaiting service receipt (GRN) before billing",
+      createdAt: "2026-12-23T12:00:00+05:30",
+    },
+  ];
+}
+
+export function createSeedGrns(): GoodsReceivedNote[] {
+  return [
+    {
+      id: "grn-884",
+      grnNumber: "GRN-884",
+      poId: "po-412",
+      poNumber: "PO-26-412",
+      date: "2026-12-08",
+      receivedBy: "Platform Engineering",
+      items: [
+        { poLineId: "pol-412-1", description: "EC2 & EKS Production Cluster (Mumbai ap-south-1)", receivedQty: 1 },
+        { poLineId: "pol-412-2", description: "RDS PostgreSQL & S3 Glacier Storage", receivedQty: 1 },
+      ],
+      note: "Usage statement verified against CloudWatch",
+    },
+    {
+      id: "grn-852",
+      grnNumber: "GRN-852",
+      poId: "po-301",
+      poNumber: "PO-26-301",
+      date: "2026-12-01",
+      receivedBy: "Admin Desk",
+      items: [
+        { poLineId: "pol-301-1", description: "Office Suite 4B lease — Dec 2026 (4,200 sq ft)", receivedQty: 1 },
+        { poLineId: "pol-301-2", description: "CAM & facility maintenance charges", receivedQty: 1 },
+      ],
+    },
+    {
+      id: "grn-871",
+      grnNumber: "GRN-871",
+      poId: "po-398",
+      poNumber: "PO-26-398",
+      date: "2026-11-28",
+      receivedBy: "Warehouse Ops (DEL)",
+      items: [
+        { poLineId: "pol-398-1", description: "Surface freight cartons (BLR → DEL)", receivedQty: 40 },
+        { poLineId: "pol-398-2", description: "Fuel surcharge & express handling fee", receivedQty: 1 },
+      ],
+      note: "All 40 cartons received intact; billed surcharge differs from PO",
+    },
+    {
+      id: "grn-896",
+      grnNumber: "GRN-896",
+      poId: "po-429",
+      poNumber: "PO-26-429",
+      date: "2026-12-15",
+      receivedBy: "QA Stores (BLR)",
+      items: [
+        { poLineId: "pol-429-1", description: "CNC Aluminium Sensor Housings", receivedQty: 120 },
+        { poLineId: "pol-429-2", description: "Anodised PCB Mounting Brackets", receivedQty: 100 },
+      ],
+    },
+    {
+      id: "grn-889",
+      grnNumber: "GRN-889",
+      poId: "po-418",
+      poNumber: "PO-26-418",
+      date: "2026-12-12",
+      receivedBy: "Finance Controller",
+      items: [
+        { poLineId: "pol-418-1", description: "Q3 TDS filing & GSTR-2B reconciliation review", receivedQty: 1 },
+        { poLineId: "pol-418-2", description: "Transfer pricing documentation update", receivedQty: 1 },
+      ],
+    },
+  ];
+}
+
+export function createSeedPaymentRuns(): PaymentRun[] {
+  return [
+    {
+      id: "pr-014",
+      runNo: "PR-26-014",
+      date: "2026-12-14",
+      createdAt: "2026-12-14T11:00:00+05:30",
+      status: "Paid",
+      approvalLevel: "Manager",
+      items: [
+        {
+          invoiceId: "ap-105",
+          invoiceNo: "ZOH-SUB-9921",
+          vendor: "Zoho Corporation Pvt. Ltd.",
+          gstin: "33AAACZ1204E1Z4",
+          category: "Software",
+          grossAmount: 44840,
+          tdsRatePct: 2,
+          tdsAmount: 760,
+          netAmount: 44080,
+          method: "NEFT",
+        },
+        {
+          invoiceId: "ap-108",
+          invoiceNo: "TATA-PWR-88210",
+          vendor: "Tata Power DDL",
+          gstin: "07AAACT5134C1Z2",
+          category: "Utilities",
+          grossAmount: 22575,
+          tdsRatePct: 0,
+          tdsAmount: 0,
+          netAmount: 22575,
+          method: "NEFT",
+        },
+        {
+          invoiceId: "ap-110",
+          invoiceNo: "SHV-PKG-604",
+          vendor: "Shivam Packaging Solutions",
+          gstin: "27AAECS7819B1Z3",
+          category: "Raw Material",
+          grossAmount: 33040,
+          tdsRatePct: 0,
+          tdsAmount: 0,
+          netAmount: 33040,
+          method: "NEFT",
+        },
+      ],
+      grossTotal: 100455,
+      tdsTotal: 760,
+      netTotal: 99695,
+      submittedAt: "2026-12-14T11:00:00+05:30",
+      paidAt: "2026-12-14T15:10:00+05:30",
+    },
+  ];
+}
+
+export function createSeedComplianceFilings(): ComplianceFiling[] {
+  return [
+    { id: "cf-1", returnType: "GSTR-1", period: "Nov 2026", dueDate: "2026-12-11", status: "Filed", reference: "ARN292612110442" },
+    { id: "cf-2", returnType: "GSTR-2B", period: "Nov 2026", dueDate: "2026-12-14", status: "Filed", reference: "GSTR2B-202611" },
+    { id: "cf-3", returnType: "GSTR-3B", period: "Nov 2026", dueDate: "2026-12-20", status: "Filed", reference: "ARN292612200891" },
+    { id: "cf-4", returnType: "TDS 26Q", period: "Q3 FY26-27 (Dec deposit)", dueDate: "2026-12-29", status: "Due" },
+    { id: "cf-5", returnType: "GSTR-1", period: "Dec 2026", dueDate: "2027-01-11", status: "Due" },
+    { id: "cf-6", returnType: "GSTR-2B", period: "Dec 2026", dueDate: "2027-01-14", status: "Due" },
+    { id: "cf-7", returnType: "GSTR-3B", period: "Dec 2026", dueDate: "2027-01-20", status: "Due" },
+    { id: "cf-8", returnType: "TDS 26Q", period: "Q2 FY26-27 Return", dueDate: "2026-12-22", status: "Overdue" },
+  ];
+}
+
+export function createSeedItcMismatches(): ItcMismatch[] {
+  return [
+    {
+      id: "itc-1",
+      invoiceId: "ap-103",
+      vendor: "Delhivery Supply Chain Ltd",
+      invoiceNo: "DEL-FRT-4491",
+      gstin: "07AABCD7190P1Z9",
+      reason: "Taxable value differs from PO/GRN by ₹4,000 (GST diff ₹720)",
+      diffAmount: 720,
+      status: "Open",
+    },
+    {
+      id: "itc-2",
+      invoiceId: "ap-109",
+      vendor: "Freshworks Technologies",
+      invoiceNo: "FSH-CRM-118",
+      gstin: "33AADCF4120E1Z6",
+      reason: "Not yet reflected in GSTR-2B (awaiting supplier GSTR-1 upload)",
+      diffAmount: 7560,
+      status: "Open",
+    },
+    {
+      id: "itc-3",
+      invoiceId: "ap-110",
+      vendor: "Shivam Packaging Solutions",
+      invoiceNo: "SHV-PKG-604",
+      gstin: "27AAECS7819B1Z3",
+      reason: "Invoice date mismatch (12 Nov in books vs 14 Nov in GSTR-2B)",
+      diffAmount: 3540,
+      status: "Open",
+    },
+  ];
+}
+
 export function createSeedActivities(): ActivityEvent[] {
   return [
     {
       id: "act-1",
       timestamp: "2026-12-26T18:45:00+05:30",
+      actor: "Recon Engine",
       title: "Auto-match completed",
       description: "8 of 12 HDFC bank lines matched at ≥96% confidence",
       module: "Recon",
@@ -1052,6 +1340,7 @@ export function createSeedActivities(): ActivityEvent[] {
     {
       id: "act-2",
       timestamp: "2026-12-26T16:20:00+05:30",
+      actor: "AI Capture Engine",
       title: "Invoice captured — Freshworks",
       description: "INV FSH-CRM-118 extracted with 91% confidence",
       module: "AP",
@@ -1061,6 +1350,7 @@ export function createSeedActivities(): ActivityEvent[] {
     {
       id: "act-3",
       timestamp: "2026-12-26T14:10:00+05:30",
+      actor: "Policy Bot",
       title: "Policy flag on expense claim",
       description: "Kabir Malhotra's client dinner exceeds ₹12,000 limit",
       module: "Expenses",
@@ -1070,6 +1360,7 @@ export function createSeedActivities(): ActivityEvent[] {
     {
       id: "act-4",
       timestamp: "2026-12-25T11:30:00+05:30",
+      actor: "Bank Feed Sync",
       title: "Advance collected — Deccan Infra",
       description: "₹80,000 received via NEFT against SD/26-27/170",
       module: "AR",
@@ -1079,6 +1370,7 @@ export function createSeedActivities(): ActivityEvent[] {
     {
       id: "act-5",
       timestamp: "2026-12-24T17:05:00+05:30",
+      actor: "3-Way Match Engine",
       title: "3-way match variance detected",
       description: "Delhivery DEL-FRT-4491 billed ₹4,000 over PO rate",
       module: "AP",
@@ -1087,7 +1379,28 @@ export function createSeedActivities(): ActivityEvent[] {
     },
     {
       id: "act-6",
+      timestamp: "2026-12-23T12:00:00+05:30",
+      actor: "Procurement Desk",
+      title: "Purchase Order sent — CloudPeak Infra",
+      description: "PO-26-450 issued for ₹92,040 (awaiting GRN)",
+      module: "PO/GRN",
+      tone: "accent",
+      href: "/purchase-orders",
+    },
+    {
+      id: "act-7",
+      timestamp: "2026-12-14T15:10:00+05:30",
+      actor: "Treasury Desk",
+      title: "Payment run settled — PR-26-014",
+      description: "3 vendor bills paid via NEFT (net ₹99,695 after TDS)",
+      module: "Payments",
+      tone: "success",
+      href: "/payables",
+    },
+    {
+      id: "act-8",
       timestamp: "2026-12-23T09:50:00+05:30",
+      actor: "MIS Engine",
       title: "MIS pack updated for Dec 2026",
       description: "Output GST & ITC recalculated across FY 2026-27",
       module: "MIS",
@@ -1105,6 +1418,12 @@ export function createInitialSeedState(): FinanceStateData {
     bookEntries: createSeedBookEntries(),
     reconMatches: createSeedReconMatches(),
     expenses: createSeedExpenses(),
+    purchaseOrders: createSeedPurchaseOrders(),
+    grns: createSeedGrns(),
+    paymentRuns: createSeedPaymentRuns(),
+    complianceFilings: createSeedComplianceFilings(),
+    itcMismatches: createSeedItcMismatches(),
+    readAlertIds: [],
     misSeries: createSeedMisSeries(),
     activities: createSeedActivities(),
     settings: { ...DEFAULT_SETTINGS },

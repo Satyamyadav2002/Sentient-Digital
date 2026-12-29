@@ -10,6 +10,7 @@ import { CashflowChart } from "@/components/organisms/CashflowChart";
 import { AgingChart } from "@/components/organisms/AgingChart";
 import { ApprovalQueue } from "@/components/organisms/ApprovalQueue";
 import { ActivityFeed } from "@/components/organisms/ActivityFeed";
+import { CashflowForecast } from "@/components/organisms/CashflowForecast";
 import { Button } from "@/components/atoms/Button";
 import { useFinanceStore } from "@/lib/store";
 
@@ -54,6 +55,8 @@ export default function DashboardPage() {
             <AgingChart />
           </div>
         </div>
+
+        <CashflowForecast compact />
 
         <div id="approvals" className="scroll-mt-24 grid grid-cols-1 gap-5 xl:grid-cols-12">
           <div className="xl:col-span-7">

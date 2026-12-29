@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Check, Eye, Calendar, CreditCard, X } from "lucide-react";
 import { ApInvoice } from "@/lib/types";
 import { apStatusTone } from "@/lib/ui";
-import { getPoMatchMeta } from "@/lib/finance";
+import { getPoMatchMeta, slugifyParty } from "@/lib/finance";
 import { formatShortDate } from "@/lib/format";
 import { Badge } from "@/components/atoms/Badge";
 import { Amount } from "@/components/atoms/Amount";
@@ -50,12 +50,20 @@ export function InvoiceRow({
         />
       </td>
       <td className="px-4 py-3.5">
-        <Link
-          href={`/invoices/${invoice.id}`}
-          className="block font-medium text-ink hover:text-accent transition-colors"
-        >
-          {invoice.vendor}
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <Link
+            href={`/invoices/${invoice.id}`}
+            className="font-medium text-ink hover:text-accent transition-colors"
+          >
+            {invoice.vendor}
+          </Link>
+          <Link
+            href={`/vendors/${slugifyParty(invoice.vendor)}`}
+            className="text-[10.5px] font-medium text-accent/80 hover:text-accent hover:underline"
+          >
+            360°
+          </Link>
+        </div>
         <p className="text-xs text-muted mt-0.5 tabular-nums">
           {invoice.invoiceNo} · {invoice.gstin || "No GSTIN"}
         </p>

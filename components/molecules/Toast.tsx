@@ -13,7 +13,7 @@ export function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-5 right-5 z-[60] flex w-full max-w-sm flex-col gap-2.5"
+      className="no-print pointer-events-none fixed bottom-20 right-5 z-[60] flex w-full max-w-sm flex-col gap-2.5"
     >
       <AnimatePresence>
         {toasts.map((toast) => (

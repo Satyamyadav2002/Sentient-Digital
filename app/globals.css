@@ -3,13 +3,13 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #faf8f3;
+  --bg-canvas: #faf9f6;
   --bg-surface: #ffffff;
   --ink: #11221b;
   --muted: #5b6b63;
-  --hairline: #e7e1d3;
-  --accent: #065f46;
-  --forest: #0f4c3a;
+  --hairline: #e6e0d3;
+  --accent: #047857;
+  --forest: #065f46;
   --amber: #b45309;
   --amber-bright: #d97706;
   --clay: #b44332;

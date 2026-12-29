@@ -33,6 +33,7 @@ import { SearchBar } from "@/components/molecules/SearchBar";
 import { InvoiceRow } from "@/components/molecules/InvoiceRow";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { Stepper } from "@/components/molecules/Stepper";
+import { PaymentRunPanel } from "@/components/organisms/PaymentRunPanel";
 
 const CAPTURE_STEPS = [
   { label: "Reading invoice document", detail: "OCR parsing tables, headers & tax blocks" },
@@ -434,6 +435,9 @@ export function PayablesTable() {
           </div>
         )}
       </div>
+
+      {/* Payment Runs (Bulk Payout) */}
+      <PaymentRunPanel />
 
       {/* Add Vendor Invoice + Simulated AI Capture Modal */}
       <Modal

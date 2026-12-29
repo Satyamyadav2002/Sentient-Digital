@@ -77,6 +77,7 @@ export interface ApInvoice {
   approvalLevel: ApprovalLevel;
   source?: "manual" | "ai-capture";
   confidence: number | null;
+  submittedAt?: string;
   scheduledDate?: string;
   paidDate?: string;
   rejectReason?: string;
@@ -176,8 +177,106 @@ export interface ExpenseClaim {
   withinPolicy: boolean;
   status: ExpenseStatus;
   approvalLevel: ApprovalLevel;
+  submittedAt?: string;
   comment?: string;
   timeline: TimelineEntry[];
+}
+
+export type PoStatus =
+  | "Draft"
+  | "Sent"
+  | "Partially Received"
+  | "Received"
+  | "Closed";
+
+export interface PoLineItem {
+  id: string;
+  description: string;
+  qty: number;
+  rate: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string;
+  vendor: string;
+  vendorEmail: string;
+  gstin: string;
+  issueDate: string;
+  expectedDate: string;
+  gstRate: number;
+  status: PoStatus;
+  items: PoLineItem[];
+  notes?: string;
+  createdAt: string;
+}
+
+export interface GrnLineItem {
+  poLineId: string;
+  description: string;
+  receivedQty: number;
+}
+
+export interface GoodsReceivedNote {
+  id: string;
+  grnNumber: string;
+  poId: string;
+  poNumber: string;
+  date: string;
+  receivedBy: string;
+  items: GrnLineItem[];
+  note?: string;
+}
+
+export type PaymentRunStatus = "Draft" | "Pending Approval" | "Paid";
+
+export interface PaymentRunItem {
+  invoiceId: string;
+  invoiceNo: string;
+  vendor: string;
+  gstin: string;
+  category: ApCategory;
+  grossAmount: number;
+  tdsRatePct: number;
+  tdsAmount: number;
+  netAmount: number;
+  method: "NEFT" | "RTGS";
+}
+
+export interface PaymentRun {
+  id: string;
+  runNo: string;
+  date: string;
+  createdAt: string;
+  status: PaymentRunStatus;
+  approvalLevel: ApprovalLevel;
+  items: PaymentRunItem[];
+  grossTotal: number;
+  tdsTotal: number;
+  netTotal: number;
+  submittedAt?: string;
+  paidAt?: string;
+}
+
+export interface ComplianceFiling {
+  id: string;
+  returnType: "GSTR-1" | "GSTR-2B" | "GSTR-3B" | "TDS 26Q";
+  period: string;
+  dueDate: string;
+  status: "Filed" | "Due" | "Overdue";
+  reference?: string;
+}
+
+export interface ItcMismatch {
+  id: string;
+  invoiceId?: string;
+  vendor: string;
+  invoiceNo: string;
+  gstin: string;
+  reason: string;
+  diffAmount: number;
+  status: "Open" | "Correction Requested" | "Resolved";
+  requestedAt?: string;
 }
 
 export interface MonthlyMisPoint {
@@ -192,12 +291,24 @@ export interface MonthlyMisPoint {
   inputGst: number;
 }
 
+export type ActivityModule =
+  | "AP"
+  | "AR"
+  | "PO/GRN"
+  | "Payments"
+  | "Recon"
+  | "Expenses"
+  | "Compliance"
+  | "MIS"
+  | "Settings";
+
 export interface ActivityEvent {
   id: string;
   timestamp: string;
+  actor?: string;
   title: string;
   description: string;
-  module: "AP" | "AR" | "Recon" | "Expenses" | "MIS" | "Settings";
+  module: ActivityModule;
   tone: "neutral" | "success" | "warning" | "danger" | "accent";
   href?: string;
 }
@@ -211,6 +322,9 @@ export interface FinanceSettings {
   managerThreshold: number;
   autoApproveSmallInvoices: boolean;
   reminderTone: "polite" | "firm" | "friendly";
+  cashAlertThreshold: number;
+  delegateApprovals: boolean;
+  delegateTo: string;
 }
 
 export interface ToastMessage {
@@ -227,6 +341,12 @@ export interface FinanceStateData {
   bookEntries: BookEntry[];
   reconMatches: ReconMatch[];
   expenses: ExpenseClaim[];
+  purchaseOrders: PurchaseOrder[];
+  grns: GoodsReceivedNote[];
+  paymentRuns: PaymentRun[];
+  complianceFilings: ComplianceFiling[];
+  itcMismatches: ItcMismatch[];
+  readAlertIds: string[];
   misSeries: MonthlyMisPoint[];
   activities: ActivityEvent[];
   settings: FinanceSettings;

@@ -29,6 +29,13 @@ export default function SettingsPage() {
   );
   const [autoSmall, setAutoSmall] = useState(settings.autoApproveSmallInvoices);
   const [tone, setTone] = useState(settings.reminderTone);
+  const [cashThreshold, setCashThreshold] = useState(
+    String(settings.cashAlertThreshold)
+  );
+  const [delegateApprovals, setDelegateApprovals] = useState(
+    settings.delegateApprovals
+  );
+  const [delegateTo, setDelegateTo] = useState(settings.delegateTo);
   const [resetOpen, setResetOpen] = useState(false);
 
   useEffect(() => {
@@ -38,6 +45,9 @@ export default function SettingsPage() {
     setManagerThreshold(String(settings.managerThreshold));
     setAutoSmall(settings.autoApproveSmallInvoices);
     setTone(settings.reminderTone);
+    setCashThreshold(String(settings.cashAlertThreshold));
+    setDelegateApprovals(settings.delegateApprovals);
+    setDelegateTo(settings.delegateTo);
   }, [settings]);
 
   const handleSave = (e: React.FormEvent) => {
@@ -51,6 +61,9 @@ export default function SettingsPage() {
       managerThreshold: mgrNum,
       autoApproveSmallInvoices: autoSmall,
       reminderTone: tone,
+      cashAlertThreshold: Math.max(0, Number(cashThreshold) || 6500000),
+      delegateApprovals,
+      delegateTo,
     });
   };
 
@@ -127,9 +140,9 @@ export default function SettingsPage() {
 
           <div className="space-y-4">
             <h2 className="text-base font-semibold text-ink">
-              Collections Reminder Preferences
+              Collections &amp; Alerts
             </h2>
-            <div className="max-w-xs">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Select
                 label="Default reminder tone"
                 value={tone}
@@ -142,7 +155,41 @@ export default function SettingsPage() {
                   { value: "firm", label: "Firm escalation" },
                 ]}
               />
+              <Input
+                label="Cash forecast alert threshold (₹)"
+                type="number"
+                min={0}
+                step={100000}
+                value={cashThreshold}
+                onChange={(e) => setCashThreshold(e.target.value)}
+                hint="Fires alert if 13-week closing cash drops below this amount."
+              />
             </div>
+          </div>
+
+          <Divider />
+
+          <div className="space-y-4">
+            <Toggle
+              checked={delegateApprovals}
+              onChange={setDelegateApprovals}
+              label="Out of office / delegate approvals"
+              description="Shows a live delegation banner in the unified /approvals inbox."
+            />
+            {delegateApprovals && (
+              <div className="max-w-xs">
+                <Select
+                  label="Delegate approvals to"
+                  value={delegateTo}
+                  onChange={(e) => setDelegateTo(e.target.value)}
+                  options={[
+                    { value: "Priya Nair (Controller)", label: "Priya Nair (Controller)" },
+                    { value: "Meera Krishnan (VP Ops)", label: "Meera Krishnan (VP Ops)" },
+                    { value: "Vikram Joshi (Finance Lead)", label: "Vikram Joshi (Finance Lead)" },
+                  ]}
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end pt-2">

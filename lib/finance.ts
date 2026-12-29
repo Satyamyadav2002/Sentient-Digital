@@ -1,20 +1,28 @@
 import {
+  ActivityEvent,
   ApCategory,
   ApInvoice,
   ApprovalLevel,
   ArInvoice,
   BankLine,
   BookEntry,
+  ComplianceFiling,
   ExpenseCategory,
   ExpenseClaim,
   FinanceSettings,
+  FinanceStateData,
+  GoodsReceivedNote,
+  ItcMismatch,
   MonthlyMisPoint,
+  PaymentRun,
+  PurchaseOrder,
   ReconMatch,
   ValidationCheck,
 } from "./types";
 import { csvEscape, formatINR, formatShortDate } from "./format";
 
 export const DEMO_TODAY = "2026-12-26";
+export const DEMO_NOW_ISO = "2026-12-26T21:00:00+05:30";
 
 export const GSTIN_REGEX =
   /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -1038,6 +1046,531 @@ export function buildTdsCsv(rows: TdsRow[]): string {
       .join(",")
   );
   return [headers.join(","), ...lines].join("\n");
+}
+
+/* ---------- V2: Vendor & Customer 360 Derivation ---------- */
+
+export function slugifyParty(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function panFromGstin(gstin: string): string {
+  const clean = gstin.trim().toUpperCase();
+  if (!validateGstin(clean)) return "Not available";
+  return clean.slice(2, 12);
+}
+
+export interface VendorSummary {
+  id: string;
+  name: string;
+  email: string;
+  gstin: string;
+  pan: string;
+  gstinValid: boolean;
+  paymentTerms: string;
+  invoiceCount: number;
+  totalBilled: number;
+  totalPaid: number;
+  outstanding: number;
+  avgPaymentDays: number | null;
+  overdueCount: number;
+  unmatchedCount: number;
+  riskLabel: "GSTIN valid" | "Missing GSTIN" | "Has variance" | "Overdue bills";
+  riskTone: "success" | "warning" | "danger" | "neutral";
+  invoices: ApInvoice[];
+}
+
+export function deriveVendors(apInvoices: ApInvoice[]): VendorSummary[] {
+  const map = new Map<string, ApInvoice[]>();
+  for (const inv of apInvoices) {
+    const key = inv.vendor.trim();
+    const list = map.get(key) ?? [];
+    list.push(inv);
+    map.set(key, list);
+  }
+
+  return Array.from(map.entries())
+    .map(([name, invoices]) => {
+      const gstin = invoices.find((i) => i.gstin.trim())?.gstin ?? "";
+      const email = invoices.find((i) => i.vendorEmail.trim())?.vendorEmail ?? "";
+      const gstinValid = Boolean(gstin) && validateGstin(gstin);
+      const active = invoices.filter((i) => i.status !== "Rejected");
+      const totalBilled = active.reduce((s, i) => s + i.totalAmount, 0);
+      const totalPaid = active
+        .filter((i) => i.status === "Paid")
+        .reduce((s, i) => s + i.totalAmount, 0);
+      const outstanding = Math.max(0, totalBilled - totalPaid);
+      const paidWithDates = active.filter((i) => i.status === "Paid" && i.paidDate && i.issueDate);
+      const avgPaymentDays = paidWithDates.length
+        ? Math.round(
+            paidWithDates.reduce(
+              (s, i) => s + Math.max(0, daysBetween(i.issueDate, i.paidDate!)),
+              0
+            ) / paidWithDates.length
+          )
+        : null;
+      const overdueCount = active.filter((i) => i.status === "Overdue").length;
+      const varianceCount = active.filter(
+        (i) => getPoMatchMeta(i).status === "variance"
+      ).length;
+      const unmatchedCount = active.filter(
+        (i) => getPoMatchMeta(i).status === "unmatched"
+      ).length;
+
+      let riskLabel: VendorSummary["riskLabel"] = gstinValid ? "GSTIN valid" : "Missing GSTIN";
+      let riskTone: VendorSummary["riskTone"] = gstinValid ? "success" : "warning";
+      if (overdueCount > 0) {
+        riskLabel = "Overdue bills";
+        riskTone = "danger";
+      } else if (varianceCount > 0) {
+        riskLabel = "Has variance";
+        riskTone = "warning";
+      }
+
+      return {
+        id: slugifyParty(name),
+        name,
+        email,
+        gstin,
+        pan: panFromGstin(gstin),
+        gstinValid,
+        paymentTerms: "Net 30",
+        invoiceCount: invoices.length,
+        totalBilled,
+        totalPaid,
+        outstanding,
+        avgPaymentDays,
+        overdueCount,
+        unmatchedCount,
+        riskLabel,
+        riskTone,
+        invoices,
+      };
+    })
+    .sort((a, b) => b.outstanding - a.outstanding);
+}
+
+export interface CustomerSummary {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  gstin: string;
+  pan: string;
+  gstinValid: boolean;
+  paymentTerms: string;
+  invoiceCount: number;
+  totalBilled: number;
+  totalPaid: number;
+  outstanding: number;
+  avgPaymentDays: number | null;
+  maxDaysOverdue: number;
+  riskLabel: "Pays late" | "Current" | "GSTIN valid";
+  riskTone: "danger" | "warning" | "success";
+  invoices: ArInvoice[];
+}
+
+export function deriveCustomers(arInvoices: ArInvoice[]): CustomerSummary[] {
+  const map = new Map<string, ArInvoice[]>();
+  for (const inv of arInvoices) {
+    const key = inv.customer.trim();
+    const list = map.get(key) ?? [];
+    list.push(inv);
+    map.set(key, list);
+  }
+
+  return Array.from(map.entries())
+    .map(([name, invoices]) => {
+      const gstin = invoices.find((i) => i.gstin.trim())?.gstin ?? "";
+      const email = invoices.find((i) => i.customerEmail.trim())?.customerEmail ?? "";
+      const phone = invoices.find((i) => i.customerPhone.trim())?.customerPhone ?? "";
+      const gstinValid = Boolean(gstin) && validateGstin(gstin);
+      const totalBilled = invoices.reduce((s, i) => s + i.totalAmount, 0);
+      const totalPaid = invoices.reduce((s, i) => s + i.paidAmount, 0);
+      const outstanding = Math.max(0, totalBilled - totalPaid);
+      const maxDaysOverdue = Math.max(
+        0,
+        ...invoices.filter((i) => i.status !== "Paid").map((i) => i.daysOverdue)
+      );
+      const paidWithDates = invoices.filter((i) => i.payments.length > 0 && i.issueDate);
+      const avgPaymentDays = paidWithDates.length
+        ? Math.round(
+            paidWithDates.reduce(
+              (s, i) =>
+                s + Math.max(0, daysBetween(i.issueDate, i.payments[0].date)),
+              0
+            ) / paidWithDates.length
+          )
+        : null;
+
+      let riskLabel: CustomerSummary["riskLabel"] = gstinValid ? "GSTIN valid" : "Current";
+      let riskTone: CustomerSummary["riskTone"] = "success";
+      if (maxDaysOverdue > 30) {
+        riskLabel = "Pays late";
+        riskTone = "danger";
+      } else if (maxDaysOverdue > 0) {
+        riskLabel = "Pays late";
+        riskTone = "warning";
+      }
+
+      return {
+        id: slugifyParty(name),
+        name,
+        email,
+        phone,
+        gstin,
+        pan: panFromGstin(gstin),
+        gstinValid,
+        paymentTerms: "Net 15",
+        invoiceCount: invoices.length,
+        totalBilled,
+        totalPaid,
+        outstanding,
+        avgPaymentDays,
+        maxDaysOverdue,
+        riskLabel,
+        riskTone,
+        invoices,
+      };
+    })
+    .sort((a, b) => b.outstanding - a.outstanding);
+}
+
+/* ---------- V2: 13-Week Rolling Cashflow Forecast ---------- */
+
+export interface ForecastWeekPoint {
+  weekIndex: number;
+  label: string;
+  dateLabel: string;
+  inflow: number;
+  outflow: number;
+  net: number;
+  closingCash: number;
+}
+
+export function computeCashflowForecast(
+  state: {
+    apInvoices: ApInvoice[];
+    arInvoices: ArInvoice[];
+    reconMatches: ReconMatch[];
+    expenses: ExpenseClaim[];
+    misSeries: MonthlyMisPoint[];
+    settings: Pick<FinanceSettings, "baseCashBalance" | "cashAlertThreshold">;
+  },
+  collectionDelayDays = 0,
+  paymentDelayDays = 0
+) {
+  const metrics = computeDashboardMetrics(state);
+  const openingCash = metrics.cashPosition;
+  const lastMis = state.misSeries[state.misSeries.length - 1];
+  const recurringInflow = Math.round(((lastMis?.inflow ?? 2400000) * 0.55) / 4.33);
+  const recurringOutflow = Math.round(((lastMis?.outflow ?? 1800000) * 0.65) / 4.33);
+
+  const startMs = new Date(`${DEMO_TODAY}T00:00:00+05:30`).getTime();
+  const points: ForecastWeekPoint[] = [];
+  let running = openingCash;
+  let lowestCashBalance = openingCash;
+  let lowestCashWeek = "Wk 1";
+
+  for (let w = 0; w < 13; w++) {
+    const wkStart = startMs + w * 7 * 86400000;
+    const wkEnd = wkStart + 7 * 86400000;
+    const d = new Date(wkStart);
+    const dateLabel = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+
+    let inflow = recurringInflow;
+    let outflow = recurringOutflow;
+
+    // Open AR inflows shifted by collectionDelayDays
+    for (const ar of state.arInvoices) {
+      if (ar.status === "Paid") continue;
+      const bal = Math.max(0, ar.totalAmount - ar.paidAmount);
+      const dueMs = new Date(`${ar.dueDate}T00:00:00+05:30`).getTime();
+      const baseMs = Number.isNaN(dueMs) || dueMs < startMs ? startMs + 7 * 86400000 : dueMs;
+      const shifted = baseMs + collectionDelayDays * 86400000;
+      if (shifted >= wkStart && shifted < wkEnd) {
+        inflow += bal;
+      }
+    }
+
+    // Open AP outflows shifted by paymentDelayDays
+    for (const ap of state.apInvoices) {
+      if (ap.status === "Paid" || ap.status === "Rejected") continue;
+      const refDate = ap.scheduledDate || ap.dueDate || DEMO_TODAY;
+      const dueMs = new Date(`${refDate}T00:00:00+05:30`).getTime();
+      const baseMs = Number.isNaN(dueMs) || dueMs < startMs ? startMs + 2 * 86400000 : dueMs;
+      const shifted = baseMs + paymentDelayDays * 86400000;
+      if (shifted >= wkStart && shifted < wkEnd) {
+        outflow += ap.totalAmount;
+      }
+    }
+
+    // Pending/approved expenses hit weeks 1–2
+    if (w === 1) {
+      outflow += state.expenses
+        .filter((e) => e.status === "Pending Approval" || e.status === "Approved")
+        .reduce((s, e) => s + e.amount, 0);
+    }
+
+    const net = inflow - outflow;
+    running = Math.round(running + net);
+    const label = `Wk ${w + 1}`;
+    if (w === 0 || running < lowestCashBalance) {
+      lowestCashBalance = running;
+      lowestCashWeek = `${label} (${dateLabel})`;
+    }
+
+    points.push({
+      weekIndex: w + 1,
+      label,
+      dateLabel,
+      inflow: Math.round(inflow),
+      outflow: Math.round(outflow),
+      net: Math.round(net),
+      closingCash: running,
+    });
+  }
+
+  const belowThreshold = lowestCashBalance < state.settings.cashAlertThreshold;
+  return {
+    openingCash,
+    points,
+    lowestCashBalance,
+    lowestCashWeek,
+    belowThreshold,
+    threshold: state.settings.cashAlertThreshold,
+  };
+}
+
+/* ---------- V2: Real 3-Way Match Helper (PO + GRN + Invoice) ---------- */
+
+export function resolveThreeWayFromStore(
+  inv: ApInvoice,
+  purchaseOrders: PurchaseOrder[],
+  grns: GoodsReceivedNote[]
+) {
+  const po = inv.poNumber.trim()
+    ? purchaseOrders.find(
+        (p) => p.poNumber.toLowerCase() === inv.poNumber.trim().toLowerCase()
+      ) ?? null
+    : null;
+  const grn = inv.grnNumber?.trim()
+    ? grns.find(
+        (g) => g.grnNumber.toLowerCase() === inv.grnNumber!.trim().toLowerCase()
+      ) ?? null
+    : po
+    ? grns.find((g) => g.poId === po.id) ?? null
+    : null;
+
+  return { po, grn };
+}
+
+/* ---------- V2: Smart Alerts Center ---------- */
+
+export interface SmartAlert {
+  id: string;
+  severity: "danger" | "warning" | "info";
+  title: string;
+  detail: string;
+  href: string;
+  category: "AR" | "AP" | "GST" | "Cashflow" | "Approvals";
+}
+
+export function hoursWaiting(iso?: string): number {
+  if (!iso) return 0;
+  const t = new Date(iso).getTime();
+  const ref = new Date(DEMO_NOW_ISO).getTime();
+  if (Number.isNaN(t)) return 0;
+  return Math.max(0, Math.round((ref - t) / 3600000));
+}
+
+export function computeSmartAlerts(
+  state: Pick<
+    FinanceStateData,
+    | "apInvoices"
+    | "arInvoices"
+    | "reconMatches"
+    | "expenses"
+    | "complianceFilings"
+    | "itcMismatches"
+    | "misSeries"
+    | "settings"
+  >
+): SmartAlert[] {
+  const alerts: SmartAlert[] = [];
+
+  // Overdue AR > 30 days
+  for (const ar of state.arInvoices) {
+    if (ar.status !== "Paid" && ar.daysOverdue > 30) {
+      alerts.push({
+        id: `al-ar-${ar.id}`,
+        severity: "danger",
+        category: "AR",
+        title: `Overdue AR (>30d): ${ar.customer}`,
+        detail: `${ar.invoiceNo} · ${formatINR(ar.totalAmount - ar.paidAmount)} (${ar.daysOverdue}d overdue)`,
+        href: `/customers/${slugifyParty(ar.customer)}`,
+      });
+    }
+  }
+
+  // AP due tomorrow / overdue
+  for (const ap of state.apInvoices) {
+    if (ap.status === "Paid" || ap.status === "Rejected" || !ap.dueDate) continue;
+    const d = daysBetween(DEMO_TODAY, ap.dueDate);
+    if (d <= 2) {
+      alerts.push({
+        id: `al-ap-${ap.id}`,
+        severity: d < 0 ? "danger" : "warning",
+        category: "AP",
+        title: d < 0 ? `Overdue payable: ${ap.vendor}` : `Payable due soon: ${ap.vendor}`,
+        detail: `${ap.invoiceNo} · ${formatINR(ap.totalAmount)} · Due ${formatShortDate(ap.dueDate)}`,
+        href: `/invoices/${ap.id}`,
+      });
+    }
+  }
+
+  // GST / Compliance due within 3 days or overdue
+  for (const f of state.complianceFilings) {
+    if (f.status === "Filed") continue;
+    const d = daysBetween(DEMO_TODAY, f.dueDate);
+    if (f.status === "Overdue" || d <= 3) {
+      alerts.push({
+        id: `al-gst-${f.id}`,
+        severity: f.status === "Overdue" || d < 0 ? "danger" : "warning",
+        category: "GST",
+        title: `${f.returnType} ${f.status === "Overdue" ? "overdue" : `due in ${d}d`}`,
+        detail: `${f.period} · Due ${formatShortDate(f.dueDate)}`,
+        href: "/reports?tab=compliance",
+      });
+    }
+  }
+
+  // Open ITC mismatches
+  const openItc = state.itcMismatches.filter((m) => m.status === "Open");
+  if (openItc.length > 0) {
+    const diff = openItc.reduce((s, m) => s + m.diffAmount, 0);
+    alerts.push({
+      id: `al-itc-open-${openItc.length}`,
+      severity: "warning",
+      category: "GST",
+      title: `${openItc.length} open ITC mismatch${openItc.length === 1 ? "" : "es"}`,
+      detail: `${formatINR(diff)} at risk in GSTR-2B reconciliation`,
+      href: "/reports?tab=compliance",
+    });
+  }
+
+  // Cash forecast below threshold
+  const fc = computeCashflowForecast(state, 0, 0);
+  if (fc.belowThreshold) {
+    alerts.push({
+      id: `al-cash-threshold`,
+      severity: "danger",
+      category: "Cashflow",
+      title: `Cash forecast drops below ${formatINR(fc.threshold)}`,
+      detail: `Lowest projected: ${formatINR(fc.lowestCashBalance)} in ${fc.lowestCashWeek}`,
+      href: "/reports",
+    });
+  }
+
+  // Approvals waiting > 48h
+  const staleAp = state.apInvoices.filter(
+    (i) =>
+      (i.status === "Pending Approval" || i.status === "Captured") &&
+      hoursWaiting(i.submittedAt) > 48
+  );
+  const staleExp = state.expenses.filter(
+    (e) => e.status === "Pending Approval" && hoursWaiting(e.submittedAt) > 48
+  );
+  if (staleAp.length + staleExp.length > 0) {
+    alerts.push({
+      id: `al-sla-${staleAp.length}-${staleExp.length}`,
+      severity: "warning",
+      category: "Approvals",
+      title: `${staleAp.length + staleExp.length} approvals waiting >48h`,
+      detail: `${staleAp.length} AP bills · ${staleExp.length} expense claims past SLA`,
+      href: "/approvals",
+    });
+  }
+
+  return alerts;
+}
+
+/* ---------- V2: CSV Builders for Payment Run, Compliance & Activity ---------- */
+
+export function buildPaymentRunCsv(run: PaymentRun): string {
+  const headers = [
+    "Run No",
+    "Value Date",
+    "Payment Mode",
+    "Beneficiary Vendor",
+    "Invoice No",
+    "GSTIN",
+    "Gross Amount (INR)",
+    "TDS %",
+    "TDS Amount (INR)",
+    "Net Payable (INR)",
+    "Status",
+  ];
+  const rows = run.items.map((it) =>
+    [
+      run.runNo,
+      run.date,
+      it.method,
+      it.vendor,
+      it.invoiceNo,
+      it.gstin,
+      it.grossAmount,
+      it.tdsRatePct,
+      it.tdsAmount,
+      it.netAmount,
+      run.status,
+    ]
+      .map(csvEscape)
+      .join(",")
+  );
+  return [headers.join(","), ...rows].join("\n");
+}
+
+export function buildComplianceCsv(
+  filings: ComplianceFiling[],
+  mismatches: ItcMismatch[],
+  tdsRows: TdsRow[]
+): string {
+  const lines = [
+    "Compliance Filings",
+    "Return,Period,Due Date,Status,Reference",
+    ...filings.map((f) =>
+      [f.returnType, f.period, f.dueDate, f.status, f.reference ?? ""]
+        .map(csvEscape)
+        .join(",")
+    ),
+    "",
+    "ITC Mismatches",
+    "Vendor,Invoice No,GSTIN,Reason,Diff (INR),Status",
+    ...mismatches.map((m) =>
+      [m.vendor, m.invoiceNo, m.gstin, m.reason, m.diffAmount, m.status]
+        .map(csvEscape)
+        .join(",")
+    ),
+    "",
+    "TDS Register",
+    buildTdsCsv(tdsRows),
+  ];
+  return lines.join("\n");
+}
+
+export function buildActivityCsv(activities: ActivityEvent[]): string {
+  const headers = ["Timestamp", "Module", "Actor", "Title", "Description", "Link"];
+  const rows = activities.map((a) =>
+    [a.timestamp, a.module, a.actor ?? "Demo User", a.title, a.description, a.href ?? ""]
+      .map(csvEscape)
+      .join(",")
+  );
+  return [headers.join(","), ...rows].join("\n");
 }
 
 export function buildMisCsv(

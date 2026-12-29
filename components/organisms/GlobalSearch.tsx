@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import {
   FileText,
   Building2,
+  Users,
   ArrowDownLeft,
   ArrowUpRight,
   SearchX,
 } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
 import { apStatusTone, arStatusTone } from "@/lib/ui";
+import { slugifyParty } from "@/lib/finance";
 import { formatINR } from "@/lib/format";
 import { SearchBar } from "@/components/molecules/SearchBar";
 import { Badge } from "@/components/atoms/Badge";
@@ -18,7 +20,6 @@ import { cn } from "@/lib/cn";
 
 interface SearchResultItem {
   key: string;
-  group: "Payables" | "Vendors" | "Receivables";
   title: string;
   subtitle: string;
   meta: string;
@@ -43,7 +44,12 @@ export function GlobalSearch() {
 
   const grouped = useMemo(() => {
     if (!q) {
-      return { payables: [] as SearchResultItem[], vendors: [] as SearchResultItem[], receivables: [] as SearchResultItem[] };
+      return {
+        payables: [] as SearchResultItem[],
+        vendors: [] as SearchResultItem[],
+        customers: [] as SearchResultItem[],
+        receivables: [] as SearchResultItem[],
+      };
     }
 
     const payables: SearchResultItem[] = apInvoices
@@ -56,10 +62,9 @@ export function GlobalSearch() {
           (i.grnNumber ?? "").toLowerCase().includes(q) ||
           i.category.toLowerCase().includes(q)
       )
-      .slice(0, 5)
+      .slice(0, 4)
       .map((i) => ({
         key: `ap-${i.id}`,
-        group: "Payables",
         title: `${i.vendor} · ${i.invoiceNo}`,
         subtitle: i.gstin ? `GSTIN ${i.gstin}` : "No GSTIN provided",
         meta: formatINR(i.totalAmount),
@@ -74,10 +79,11 @@ export function GlobalSearch() {
       { vendor: string; gstin: string; count: number; total: number }
     >();
     for (const inv of apInvoices) {
-      const matchesVendor =
-        inv.vendor.toLowerCase().includes(q) ||
-        inv.gstin.toLowerCase().includes(q);
-      if (!matchesVendor) continue;
+      if (
+        !inv.vendor.toLowerCase().includes(q) &&
+        !inv.gstin.toLowerCase().includes(q)
+      )
+        continue;
       const existing = vendorMap.get(inv.vendor);
       if (existing) {
         existing.count += 1;
@@ -94,17 +100,53 @@ export function GlobalSearch() {
     }
 
     const vendors: SearchResultItem[] = Array.from(vendorMap.values())
-      .slice(0, 4)
+      .slice(0, 3)
       .map((v) => ({
         key: `vendor-${v.vendor}`,
-        group: "Vendors",
         title: v.vendor,
-        subtitle: v.gstin ? `GSTIN ${v.gstin}` : "No GSTIN on file",
+        subtitle: v.gstin ? `Vendor 360° · ${v.gstin}` : "Vendor 360°",
         meta: formatINR(v.total),
         badgeLabel: `${v.count} ${v.count === 1 ? "bill" : "bills"}`,
         badgeTone: "neutral",
-        href: "/payables",
-        nextSearch: v.vendor,
+        href: `/vendors/${slugifyParty(v.vendor)}`,
+        nextSearch: "",
+      }));
+
+    const custMap = new Map<
+      string,
+      { customer: string; gstin: string; count: number; total: number }
+    >();
+    for (const inv of arInvoices) {
+      if (
+        !inv.customer.toLowerCase().includes(q) &&
+        !inv.gstin.toLowerCase().includes(q)
+      )
+        continue;
+      const existing = custMap.get(inv.customer);
+      if (existing) {
+        existing.count += 1;
+        existing.total += inv.totalAmount;
+      } else {
+        custMap.set(inv.customer, {
+          customer: inv.customer,
+          gstin: inv.gstin,
+          count: 1,
+          total: inv.totalAmount,
+        });
+      }
+    }
+
+    const customers: SearchResultItem[] = Array.from(custMap.values())
+      .slice(0, 3)
+      .map((c) => ({
+        key: `cust-${c.customer}`,
+        title: c.customer,
+        subtitle: c.gstin ? `Customer 360° · ${c.gstin}` : "Customer 360°",
+        meta: formatINR(c.total),
+        badgeLabel: `${c.count} ${c.count === 1 ? "inv" : "invs"}`,
+        badgeTone: "neutral",
+        href: `/customers/${slugifyParty(c.customer)}`,
+        nextSearch: "",
       }));
 
     const receivables: SearchResultItem[] = arInvoices
@@ -115,24 +157,28 @@ export function GlobalSearch() {
           i.gstin.toLowerCase().includes(q) ||
           i.description.toLowerCase().includes(q)
       )
-      .slice(0, 4)
+      .slice(0, 3)
       .map((i) => ({
         key: `ar-${i.id}`,
-        group: "Receivables",
         title: `${i.customer} · ${i.invoiceNo}`,
         subtitle: i.gstin ? `GSTIN ${i.gstin}` : "No GSTIN provided",
         meta: formatINR(i.totalAmount),
         badgeLabel: i.status,
         badgeTone: arStatusTone(i.status),
-        href: "/receivables",
-        nextSearch: i.invoiceNo,
+        href: `/customers/${slugifyParty(i.customer)}`,
+        nextSearch: "",
       }));
 
-    return { payables, vendors, receivables };
+    return { payables, vendors, customers, receivables };
   }, [q, apInvoices, arInvoices]);
 
   const flatResults = useMemo(
-    () => [...grouped.payables, ...grouped.vendors, ...grouped.receivables],
+    () => [
+      ...grouped.payables,
+      ...grouped.vendors,
+      ...grouped.customers,
+      ...grouped.receivables,
+    ],
     [grouped]
   );
 
@@ -142,9 +188,7 @@ export function GlobalSearch() {
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
-      if (!containerRef.current?.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      if (!containerRef.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("mousedown", onPointerDown);
     return () => document.removeEventListener("mousedown", onPointerDown);
@@ -152,9 +196,7 @@ export function GlobalSearch() {
 
   const handleSelect = (item: SearchResultItem) => {
     setOpen(false);
-    if (item.nextSearch !== undefined) {
-      setGlobalSearch(item.nextSearch);
-    }
+    if (item.nextSearch !== undefined) setGlobalSearch(item.nextSearch);
     router.push(item.href);
   };
 
@@ -250,7 +292,7 @@ export function GlobalSearch() {
         onClear={() => setOpen(false)}
         onKeyDown={handleKeyDown}
         globalShortcut
-        placeholder="Search invoices, vendors, GSTIN…"
+        placeholder="Search invoices, vendors, customers, GSTIN…"
         className="w-full"
       />
 
@@ -258,7 +300,7 @@ export function GlobalSearch() {
         <div
           role="listbox"
           aria-label="Search results"
-          className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[420px] overflow-y-auto rounded-[18px] border border-hairline-strong bg-surface shadow-modal"
+          className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[440px] overflow-y-auto rounded-[18px] border border-hairline-strong bg-surface shadow-modal"
         >
           {flatResults.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-5 py-8 text-center">
@@ -269,7 +311,7 @@ export function GlobalSearch() {
                 No results for &ldquo;{globalSearch.trim()}&rdquo;
               </p>
               <p className="mt-1 text-xs text-muted">
-                Try an invoice number, vendor name, PO reference, or 15-char GSTIN.
+                Try an invoice #, vendor, customer name, PO, or 15-char GSTIN.
               </p>
               <button
                 type="button"
@@ -290,19 +332,23 @@ export function GlobalSearch() {
                 grouped.payables
               )}
               {renderSection(
-                "Vendors",
+                "Vendors (360°)",
                 <Building2 className="h-3 w-3 text-amber" />,
                 grouped.vendors
               )}
               {renderSection(
+                "Customers (360°)",
+                <Users className="h-3 w-3 text-teal" />,
+                grouped.customers
+              )}
+              {renderSection(
                 "Customer Invoices (AR)",
-                <ArrowDownLeft className="h-3 w-3 text-teal" />,
+                <ArrowDownLeft className="h-3 w-3 text-forest" />,
                 grouped.receivables
               )}
               <div className="flex items-center justify-between bg-canvas/70 px-3 py-2 text-[10.5px] text-muted">
                 <span>
-                  {flatResults.length}{" "}
-                  {flatResults.length === 1 ? "match" : "matches"} across ledger
+                  {flatResults.length} {flatResults.length === 1 ? "match" : "matches"}
                 </span>
                 <span>↑↓ navigate · Enter open · Esc close</span>
               </div>
