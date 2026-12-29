@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { CheckCircle2, ArrowRight } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
+import { getPoMatchMeta } from "@/lib/finance";
 import { formatINRCompact } from "@/lib/format";
 import { ChartCard } from "@/components/molecules/ChartCard";
 import { ApprovalCard } from "@/components/molecules/ApprovalCard";
@@ -21,18 +22,28 @@ export function ApprovalQueue({ limit = 5 }: { limit?: number }) {
   const queueItems = [
     ...apInvoices
       .filter((i) => i.status === "Pending Approval" || i.status === "Captured")
-      .map((i) => ({
-        id: i.id,
-        type: "AP" as const,
-        title: i.vendor,
-        subtitle: `${i.invoiceNo} · ${i.category} · ${i.poMatched ? "PO matched" : "Variance"}`,
-        amount: i.totalAmount,
-        level: i.approvalLevel,
-        href: `/invoices/${i.id}`,
-        policyWarning: i.poMatched ? undefined : "PO variance",
-        onApprove: () => approveApInvoice(i.id),
-        onReject: () => rejectApInvoice(i.id, "Returned from dashboard queue"),
-      })),
+      .map((i) => {
+        const poMeta = getPoMatchMeta(i);
+        return {
+          id: i.id,
+          type: "AP" as const,
+          title: i.vendor,
+          subtitle: `${i.invoiceNo} · ${i.category} · ${poMeta.label}`,
+          amount: i.totalAmount,
+          level: i.approvalLevel,
+          href: `/invoices/${i.id}`,
+          policyWarning:
+            poMeta.status === "matched"
+              ? undefined
+              : poMeta.status === "unmatched"
+              ? "No PO / Unmatched"
+              : poMeta.status === "pending-grn"
+              ? "Pending GRN"
+              : "PO variance",
+          onApprove: () => approveApInvoice(i.id),
+          onReject: () => rejectApInvoice(i.id, "Returned from dashboard queue"),
+        };
+      }),
     ...expenses
       .filter((e) => e.status === "Pending Approval")
       .map((e) => ({

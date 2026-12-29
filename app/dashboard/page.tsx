@@ -55,7 +55,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div id="approvals" className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div id="approvals" className="scroll-mt-24 grid grid-cols-1 gap-5 xl:grid-cols-12">
           <div className="xl:col-span-7">
             <ApprovalQueue limit={6} />
           </div>

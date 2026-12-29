@@ -1,5 +1,8 @@
+"use client";
+
 import React from "react";
 import { cn } from "@/lib/cn";
+import { SpotlightCard } from "@/components/motion/SpotlightCard";
 
 export interface ChartCardProps {
   title: string;
@@ -17,15 +20,15 @@ export function ChartCard({
   className,
 }: ChartCardProps) {
   return (
-    <section
+    <SpotlightCard
       className={cn(
-        "flex flex-col rounded-card border border-hairline bg-surface p-5 card-bevel transition-shadow hover:shadow-lift sm:p-6",
+        "flex h-full flex-col rounded-card border border-hairline editorial-surface p-5 transition-shadow duration-200 hover:shadow-lift sm:p-6",
         className
       )}
     >
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-[15.5px] font-semibold tracking-[-0.015em] text-ink">
+          <h3 className="text-[16px] font-semibold tracking-[-0.018em] text-ink">
             {title}
           </h3>
           {subtitle && (
@@ -35,6 +38,6 @@ export function ChartCard({
         {action}
       </div>
       <div className="flex-1">{children}</div>
-    </section>
+    </SpotlightCard>
   );
 }

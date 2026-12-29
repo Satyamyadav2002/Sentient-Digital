@@ -25,6 +25,7 @@ import { Toggle } from "@/components/atoms/Toggle";
 import { Modal } from "@/components/atoms/Modal";
 import { FilterBar } from "@/components/molecules/FilterBar";
 import { EmptyState } from "@/components/molecules/EmptyState";
+import { SpotlightCard } from "@/components/motion/SpotlightCard";
 
 export function ExpenseList() {
   const expenses = useFinanceStore((s) => s.expenses);
@@ -96,33 +97,35 @@ export function ExpenseList() {
     <div className="space-y-5">
       {/* Mini summary */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-[18px] border border-violet-border/80 bg-gradient-to-br from-violet-soft/75 to-accent-soft/45 p-4 card-bevel">
-          <p className="text-xs font-semibold text-violet">Pending Approval Value</p>
+        <SpotlightCard className="rounded-[18px] border border-accent-border/80 bg-gradient-to-br from-accent-soft/80 to-forest-soft/45 p-4 card-bevel transition-transform hover:-translate-y-0.5">
+          <p className="text-xs font-semibold text-accent">Pending Approval Value</p>
           <p className="mt-1 text-xl font-bold text-ink tabular-nums">
             {formatINR(totalPending)}
           </p>
-        </div>
-        <div className="rounded-[18px] border border-warning-border bg-gradient-to-br from-warning-soft/85 to-rose-soft/45 p-4 card-bevel">
+        </SpotlightCard>
+        <SpotlightCard className="rounded-[18px] border border-warning-border bg-gradient-to-br from-warning-soft/85 to-clay-soft/35 p-4 card-bevel transition-transform hover:-translate-y-0.5">
           <p className="text-xs font-semibold text-warning-dark">Policy Flags</p>
           <p className="mt-1 text-xl font-bold text-ink tabular-nums">
             {policyFlagCount} claims
           </p>
-        </div>
-        <div className="flex items-center justify-between rounded-[18px] border border-cyan-border/80 bg-gradient-to-br from-cyan-soft/75 to-teal-soft/50 p-4 card-bevel">
-          <div>
-            <p className="text-xs font-semibold text-teal">Reimbursement Flow</p>
-            <p className="mt-1 text-sm font-semibold text-ink">
-              Submit → Approve → Pay
-            </p>
+        </SpotlightCard>
+        <SpotlightCard className="rounded-[18px] border border-amber-border/85 bg-gradient-to-br from-amber-soft/80 to-surface p-4 card-bevel transition-transform hover:-translate-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-amber">Reimbursement Flow</p>
+              <p className="mt-1 text-sm font-semibold text-ink">
+                Submit → Approve → Pay
+              </p>
+            </div>
+            <Button
+              size="sm"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => setNewOpen(true)}
+            >
+              New claim
+            </Button>
           </div>
-          <Button
-            size="sm"
-            leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => setNewOpen(true)}
-          >
-            New claim
-          </Button>
-        </div>
+        </SpotlightCard>
       </div>
 
       <FilterBar

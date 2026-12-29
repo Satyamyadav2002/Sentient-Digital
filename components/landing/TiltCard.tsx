@@ -51,7 +51,7 @@ export function TiltCard({
         className="pointer-events-none absolute inset-0 transition-opacity duration-200"
         style={{
           opacity: glare.opacity,
-          background: `radial-gradient(280px circle at ${glare.x}% ${glare.y}%, rgba(79,70,229,0.12), transparent 65%)`,
+          background: `radial-gradient(300px circle at ${glare.x}% ${glare.y}%, rgba(6,95,70,0.11), rgba(217,119,6,0.06) 42%, transparent 70%)`,
         }}
       />
       <div className="relative z-10 h-full">{children}</div>

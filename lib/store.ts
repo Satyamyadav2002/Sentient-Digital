@@ -55,8 +55,10 @@ export interface FinanceStore extends FinanceStateData {
     issueDate: string;
     dueDate: string;
     poNumber: string;
+    grnNumber?: string;
     poMatched: boolean;
-    confidence: number;
+    source?: "manual" | "ai-capture";
+    confidence: number | null;
     lineDescription: string;
   }) => ApInvoice;
   approveApInvoice: (id: string, note?: string) => void;
@@ -64,6 +66,12 @@ export interface FinanceStore extends FinanceStateData {
   rejectApInvoice: (id: string, reason?: string) => void;
   scheduleApInvoice: (id: string, scheduledDate: string) => void;
   markApPaid: (id: string, method?: "NEFT" | "RTGS" | "IMPS" | "UPI") => void;
+  attachPoGrn: (
+    id: string,
+    poNumber: string,
+    grnNumber: string,
+    matched: boolean
+  ) => void;
 
   // AR actions
   addArInvoice: (input: {
@@ -140,9 +148,21 @@ export const useFinanceStore = create<FinanceStore>()(
         const gst = calculateGst(input.taxableAmount, input.gstRate);
         const approvalLevel = getApprovalLevel(gst.totalAmount, state.settings);
         const existingNos = state.apInvoices.map((i) => i.invoiceNo);
+        const cleanGstin = input.gstin.trim().toUpperCase();
+        const cleanEmail = input.vendorEmail.trim();
+        const cleanPo = input.poNumber.trim();
+        const cleanGrn = input.grnNumber?.trim() || "";
+        const cleanDesc = input.lineDescription.trim();
+        const hasPo = cleanPo.length > 0;
+        const hasGrn = cleanGrn.length > 0;
+        const canThreeWay = hasPo && hasGrn;
+        const effectivePoMatched = canThreeWay ? input.poMatched : false;
+        const source = input.source ?? (input.confidence !== null ? "ai-capture" : "manual");
+        const confidence = source === "ai-capture" ? input.confidence : null;
+
         const validationChecks = runInvoiceValidation({
           invoiceNo: input.invoiceNo,
-          gstin: input.gstin,
+          gstin: cleanGstin,
           taxableAmount: input.taxableAmount,
           cgst: gst.cgst,
           sgst: gst.sgst,
@@ -156,15 +176,25 @@ export const useFinanceStore = create<FinanceStore>()(
         const autoApprove =
           state.settings.autoApproveSmallInvoices &&
           approvalLevel === "Auto" &&
-          allValid;
+          allValid &&
+          canThreeWay &&
+          effectivePoMatched;
 
         const id = `ap-${Math.floor(200 + Math.random() * 799)}`;
+        const matchSummary = !hasPo
+          ? "No PO / Unmatched"
+          : !hasGrn
+          ? `PO ${cleanPo} linked (no GRN recorded)`
+          : effectivePoMatched
+          ? `3-way matched (${cleanPo} · ${cleanGrn})`
+          : `3-way match variance (${cleanPo} · ${cleanGrn})`;
+
         const invoice: ApInvoice = {
           id,
-          invoiceNo: input.invoiceNo,
-          vendor: input.vendor,
-          vendorEmail: input.vendorEmail,
-          gstin: input.gstin.toUpperCase(),
+          invoiceNo: input.invoiceNo.trim(),
+          vendor: input.vendor.trim(),
+          vendorEmail: cleanEmail,
+          gstin: cleanGstin,
           issueDate: input.issueDate,
           dueDate: input.dueDate,
           category: input.category,
@@ -174,46 +204,67 @@ export const useFinanceStore = create<FinanceStore>()(
           igst: gst.igst,
           totalAmount: gst.totalAmount,
           gstRate: input.gstRate,
-          poNumber: input.poNumber,
-          poMatched: input.poMatched,
+          poNumber: cleanPo,
+          grnNumber: hasGrn ? cleanGrn : undefined,
+          poMatched: effectivePoMatched,
           status: autoApprove ? "Approved" : "Pending Approval",
           approvalLevel,
-          confidence: input.confidence,
-          lineItems: [
-            {
-              id: uid("li"),
-              description: input.lineDescription,
-              poQty: 1,
-              grnQty: 1,
-              invQty: 1,
-              poRate: input.taxableAmount,
-              invRate: input.taxableAmount,
-              status: input.poMatched ? "matched" : "mismatch",
-              note: input.poMatched
-                ? undefined
-                : "PO variance detected during simulated 3-way check",
-            },
-          ],
+          source,
+          confidence,
+          lineItems: cleanDesc
+            ? [
+                {
+                  id: uid("li"),
+                  description: cleanDesc,
+                  poQty: hasPo ? 1 : null,
+                  grnQty: hasGrn ? 1 : null,
+                  invQty: 1,
+                  poRate: hasPo ? input.taxableAmount : null,
+                  invRate: input.taxableAmount,
+                  status: canThreeWay
+                    ? effectivePoMatched
+                      ? "matched"
+                      : "mismatch"
+                    : "unverified",
+                  note:
+                    canThreeWay && !effectivePoMatched
+                      ? "PO variance detected during 3-way check"
+                      : undefined,
+                },
+              ]
+            : [],
           validationChecks,
           payments: [],
-          fieldConfidence: {
-            vendor: Math.min(99, input.confidence + 1),
-            gstin: validationChecks[0].passed ? 98 : 78,
-            invoiceNo: input.confidence,
-            taxableAmount: Math.max(82, input.confidence - 1),
-            dueDate: Math.max(80, input.confidence - 3),
-            poNumber: input.poMatched ? 96 : 81,
-          },
+          fieldConfidence:
+            source === "ai-capture" && confidence !== null
+              ? {
+                  vendor: Math.min(99, confidence + 1),
+                  gstin: validationChecks[0].passed ? 98 : 78,
+                  invoiceNo: confidence,
+                  taxableAmount: Math.max(82, confidence - 1),
+                  dueDate: Math.max(80, confidence - 3),
+                  poNumber: effectivePoMatched ? 96 : 81,
+                }
+              : null,
           timeline: [
             {
               id: uid("tl"),
               timestamp: nowIso(),
-              actor: "AI Capture Engine",
-              action: "Extracted vendor invoice",
-              detail: `${input.confidence}% confidence · ${
-                allValid ? "All checks passed" : "Check validation warnings"
-              }`,
-              tone: allValid ? "accent" : "warning",
+              actor: source === "ai-capture" ? "AI Capture Engine" : "Payables Desk",
+              action:
+                source === "ai-capture"
+                  ? "Extracted vendor invoice"
+                  : "Invoice added manually",
+              detail:
+                source === "ai-capture" && confidence !== null
+                  ? `${confidence}% confidence · ${matchSummary}`
+                  : `${matchSummary} · ${
+                      allValid ? "Checks passed" : "Check validation warnings"
+                    }`,
+              tone:
+                allValid && (!hasPo ? false : true) && (!canThreeWay || effectivePoMatched)
+                  ? "accent"
+                  : "warning",
             },
             {
               id: uid("tl"),
@@ -222,6 +273,11 @@ export const useFinanceStore = create<FinanceStore>()(
               action: autoApprove
                 ? "Auto-approved under policy threshold"
                 : `Routed to ${approvalLevel}`,
+              detail: !hasPo
+                ? "Manual review required — no PO attached"
+                : !hasGrn
+                ? "3-way match pending GRN"
+                : undefined,
               tone: autoApprove ? "success" : "warning",
             },
           ],
@@ -230,8 +286,10 @@ export const useFinanceStore = create<FinanceStore>()(
         const activity: ActivityEvent = {
           id: uid("act"),
           timestamp: nowIso(),
-          title: `Vendor invoice captured — ${input.vendor}`,
-          description: `${input.invoiceNo} · ${formatINR(gst.totalAmount)} (${
+          title: `${
+            source === "ai-capture" ? "Vendor invoice captured" : "Vendor invoice added"
+          } — ${input.vendor.trim()}`,
+          description: `${input.invoiceNo.trim()} · ${formatINR(gst.totalAmount)} (${
             autoApprove ? "Auto-approved" : approvalLevel
           })`,
           module: "AP",
@@ -246,8 +304,14 @@ export const useFinanceStore = create<FinanceStore>()(
         }));
 
         get().pushToast({
-          title: autoApprove ? "Invoice captured & auto-approved" : "Invoice captured",
-          description: `${input.vendor} · ${formatINR(gst.totalAmount)}`,
+          title: autoApprove
+            ? "Invoice added & auto-approved"
+            : source === "ai-capture"
+            ? "Invoice captured"
+            : "Invoice added",
+          description: `${input.vendor.trim()} · ${formatINR(gst.totalAmount)} · ${
+            !hasPo ? "No PO / Unmatched" : matchSummary
+          }`,
           tone: autoApprove ? "success" : "info",
         });
 
@@ -489,6 +553,87 @@ export const useFinanceStore = create<FinanceStore>()(
           title: "Marked as paid",
           description: `${formatINR(inv.totalAmount)} settled via ${method}`,
           tone: "success",
+        });
+      },
+
+      attachPoGrn: (id, poNumber, grnNumber, matched) => {
+        const inv = get().apInvoices.find((i) => i.id === id);
+        if (!inv) return;
+        const cleanPo = poNumber.trim();
+        const cleanGrn = grnNumber.trim();
+        const canThreeWay = Boolean(cleanPo && cleanGrn);
+        const effectiveMatched = canThreeWay ? matched : false;
+
+        set((s) => ({
+          apInvoices: s.apInvoices.map((i) => {
+            if (i.id !== id) return i;
+            const nextLineItems = i.lineItems.map((li) => ({
+              ...li,
+              poQty: cleanPo ? li.invQty : null,
+              grnQty: cleanGrn ? li.invQty : null,
+              poRate: cleanPo ? li.invRate : null,
+              status: canThreeWay
+                ? effectiveMatched
+                  ? ("matched" as const)
+                  : ("mismatch" as const)
+                : ("unverified" as const),
+              note:
+                canThreeWay && !effectiveMatched
+                  ? "Marked as variance during manual PO/GRN link"
+                  : undefined,
+            }));
+            return {
+              ...i,
+              poNumber: cleanPo,
+              grnNumber: cleanGrn || undefined,
+              poMatched: effectiveMatched,
+              lineItems: nextLineItems,
+              timeline: [
+                ...i.timeline,
+                {
+                  id: uid("tl"),
+                  timestamp: nowIso(),
+                  actor: "Payables Desk",
+                  action: canThreeWay
+                    ? `Linked ${cleanPo} & ${cleanGrn} (${effectiveMatched ? "Matched" : "Variance"})`
+                    : cleanPo
+                    ? `Linked PO ${cleanPo} (Pending GRN)`
+                    : "Cleared PO / GRN reference",
+                  tone: canThreeWay
+                    ? effectiveMatched
+                      ? "success"
+                      : "warning"
+                    : "neutral",
+                },
+              ],
+            };
+          }),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `PO/GRN updated — ${inv.vendor}`,
+              description: canThreeWay
+                ? `${cleanPo} · ${cleanGrn} (${effectiveMatched ? "3-way matched" : "Variance"})`
+                : cleanPo
+                ? `PO ${cleanPo} linked — awaiting GRN`
+                : "No PO / Unmatched",
+              module: "AP",
+              tone: effectiveMatched ? "success" : "warning",
+              href: `/invoices/${id}`,
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: canThreeWay ? "PO & GRN linked" : "Reference updated",
+          description: canThreeWay
+            ? `3-way match ${effectiveMatched ? "verified" : "flagged as variance"}`
+            : cleanPo
+            ? "Add GRN to run 3-way match"
+            : "Set back to No PO / Unmatched",
+          tone: effectiveMatched ? "success" : "info",
         });
       },
 

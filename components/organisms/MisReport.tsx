@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ResponsiveContainer,
   PieChart,
@@ -21,10 +21,16 @@ import { downloadFile, formatINR, formatINRCompact } from "@/lib/format";
 import { Button } from "@/components/atoms/Button";
 import { Chip } from "@/components/atoms/Chip";
 import { Amount } from "@/components/atoms/Amount";
+import { Skeleton } from "@/components/atoms/Skeleton";
 import { ChartCard } from "@/components/molecules/ChartCard";
 
 export function MisReport() {
   const [period, setPeriod] = useState<MisPeriod>("quarter");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const misSeries = useFinanceStore((s) => s.misSeries);
   const apInvoices = useFinanceStore((s) => s.apInvoices);
   const arInvoices = useFinanceStore((s) => s.arInvoices);
@@ -84,19 +90,19 @@ export function MisReport() {
           action={<TrendingUp className="h-5 w-5 text-accent" />}
         >
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 mb-5">
-            <div className="rounded-[14px] border border-accent-border/80 bg-gradient-to-br from-accent-soft/80 to-violet-soft/55 p-3.5">
+            <div className="rounded-[14px] border border-accent-border/80 bg-gradient-to-br from-accent-soft/80 to-forest-soft/40 p-3.5">
               <p className="text-[11px] font-semibold text-accent">Revenue</p>
               <Amount value={summary.revenue} compact className="mt-1 block text-lg font-bold text-ink" />
             </div>
-            <div className="rounded-[14px] border border-warning-border/80 bg-gradient-to-br from-warning-soft/80 to-surface p-3.5">
-              <p className="text-[11px] font-semibold text-warning-dark">COGS</p>
+            <div className="rounded-[14px] border border-amber-border/85 bg-gradient-to-br from-amber-soft/85 to-surface p-3.5">
+              <p className="text-[11px] font-semibold text-amber">COGS</p>
               <Amount value={summary.cogs} compact className="mt-1 block text-lg font-bold text-ink" />
             </div>
-            <div className="rounded-[14px] border border-rose-border/80 bg-gradient-to-br from-rose-soft/75 to-surface p-3.5">
-              <p className="text-[11px] font-semibold text-rose">Opex</p>
+            <div className="rounded-[14px] border border-clay-border/80 bg-gradient-to-br from-clay-soft/70 to-surface p-3.5">
+              <p className="text-[11px] font-semibold text-clay">Opex</p>
               <Amount value={summary.opex} compact className="mt-1 block text-lg font-bold text-ink" />
             </div>
-            <div className="rounded-[14px] border border-success-border bg-gradient-to-br from-success-soft/85 to-teal-soft/55 p-3.5">
+            <div className="rounded-[14px] border border-success-border bg-gradient-to-br from-success-soft/85 to-teal-soft/50 p-3.5">
               <p className="text-[11px] font-semibold text-success-dark">Net Profit</p>
               <Amount value={summary.netProfit} compact className="mt-1 block text-lg font-bold text-success-dark" />
             </div>
@@ -120,7 +126,7 @@ export function MisReport() {
           title="GST Compliance Summary"
           subtitle="Output tax liability vs eligible input tax credit (ITC)"
           className="lg:col-span-5"
-          action={<Landmark className="h-5 w-5 text-cyan" />}
+          action={<Landmark className="h-5 w-5 text-amber" />}
         >
           <div className="space-y-3">
             <div className="flex items-center justify-between rounded-[14px] border border-hairline bg-canvas p-3.5">
@@ -159,44 +165,58 @@ export function MisReport() {
           className="lg:col-span-7"
         >
           <div className="h-[290px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={summary.sliced.map((p) => ({
-                  ...p,
-                  spend: p.cogs + p.opex,
-                }))}
-                margin={{ top: 10, right: 8, left: -8, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={tokens.chart.grid} vertical={false} />
-                <XAxis
-                  dataKey="shortLabel"
-                  tick={{ fill: tokens.chart.axis, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v) => formatINRCompact(v)}
-                  tick={{ fill: tokens.chart.axis, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={56}
-                />
-                <Tooltip
-                  formatter={(v: number, name: string) => [
-                    formatINR(v),
-                    name === "revenue" ? "Revenue" : "Total Spend",
-                  ]}
-                  contentStyle={{
-                    borderRadius: 14,
-                    border: `1px solid ${tokens.colors.hairline}`,
-                    boxShadow: tokens.shadow.lift,
-                    fontSize: 12,
-                  }}
-                />
-                <Bar dataKey="revenue" fill={tokens.chart.violet} radius={[7, 7, 0, 0]} />
-                <Bar dataKey="spend" fill={tokens.chart.secondary} radius={[7, 7, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {!mounted ? (
+              <Skeleton className="h-full w-full rounded-[14px]" />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <BarChart
+                  data={summary.sliced.map((p) => ({
+                    ...p,
+                    spend: p.cogs + p.opex,
+                  }))}
+                  margin={{ top: 10, right: 8, left: -8, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={tokens.chart.grid} vertical={false} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fill: tokens.chart.axis, fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => formatINRCompact(v)}
+                    tick={{ fill: tokens.chart.axis, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={56}
+                  />
+                  <Tooltip
+                    formatter={(v: number, name: string) => [
+                      formatINR(v),
+                      name === "revenue" ? "Revenue" : "Total Spend",
+                    ]}
+                    contentStyle={{
+                      borderRadius: 14,
+                      border: `1px solid ${tokens.colors.hairline}`,
+                      boxShadow: tokens.shadow.lift,
+                      fontSize: 12,
+                    }}
+                  />
+                  <Bar
+                    dataKey="revenue"
+                    isAnimationActive={false}
+                    fill={tokens.chart.primary}
+                    radius={[7, 7, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="spend"
+                    isAnimationActive={false}
+                    fill={tokens.chart.secondary}
+                    radius={[7, 7, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </ChartCard>
 
@@ -206,33 +226,42 @@ export function MisReport() {
           className="lg:col-span-5"
         >
           <div className="h-[220px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={summary.categoryData}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={56}
-                  outerRadius={86}
-                  paddingAngle={2}
-                >
-                  {summary.categoryData.map((entry, idx) => (
-                    <Cell
-                      key={entry.name}
-                      fill={CHART_PALETTE[idx % CHART_PALETTE.length]}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(v: number) => formatINR(v)}
-                  contentStyle={{
-                    borderRadius: 12,
-                    border: `1px solid ${tokens.colors.hairline}`,
-                    fontSize: 12,
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            {!mounted ? (
+              <Skeleton className="h-full w-full rounded-[14px]" />
+            ) : summary.categoryData.length === 0 ? (
+              <div className="flex h-full items-center justify-center rounded-[14px] border border-dashed border-hairline text-xs text-muted">
+                No active expenses for this period
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <PieChart>
+                  <Pie
+                    data={summary.categoryData}
+                    dataKey="value"
+                    nameKey="name"
+                    isAnimationActive={false}
+                    innerRadius={56}
+                    outerRadius={86}
+                    paddingAngle={2}
+                  >
+                    {summary.categoryData.map((entry, idx) => (
+                      <Cell
+                        key={entry.name}
+                        fill={CHART_PALETTE[idx % CHART_PALETTE.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(v: number) => formatINR(v)}
+                    contentStyle={{
+                      borderRadius: 12,
+                      border: `1px solid ${tokens.colors.hairline}`,
+                      fontSize: 12,
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
           <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
             {summary.categoryData.slice(0, 6).map((c, idx) => (

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Eye, Calendar, CreditCard, X } from "lucide-react";
 import { ApInvoice } from "@/lib/types";
 import { apStatusTone } from "@/lib/ui";
+import { getPoMatchMeta } from "@/lib/finance";
 import { formatShortDate } from "@/lib/format";
 import { Badge } from "@/components/atoms/Badge";
 import { Amount } from "@/components/atoms/Amount";
@@ -35,6 +36,7 @@ export function InvoiceRow({
     invoice.status === "Overdue";
   const canScheduleOrPay =
     invoice.status === "Approved" || invoice.status === "Scheduled";
+  const poMeta = getPoMatchMeta(invoice);
 
   return (
     <tr className="group border-b border-hairline/80 transition-colors hover:bg-surface-hover">
@@ -55,7 +57,7 @@ export function InvoiceRow({
           {invoice.vendor}
         </Link>
         <p className="text-xs text-muted mt-0.5 tabular-nums">
-          {invoice.invoiceNo} · {invoice.gstin}
+          {invoice.invoiceNo} · {invoice.gstin || "No GSTIN"}
         </p>
       </td>
       <td className="px-4 py-3.5 text-sm text-ink-secondary whitespace-nowrap">
@@ -76,8 +78,8 @@ export function InvoiceRow({
         </p>
       </td>
       <td className="px-4 py-3.5 text-center">
-        <Badge tone={invoice.poMatched ? "success" : "warning"} dot>
-          {invoice.poMatched ? "Matched" : "Variance"}
+        <Badge tone={poMeta.tone} dot>
+          {poMeta.label}
         </Badge>
       </td>
       <td className="px-4 py-3.5">

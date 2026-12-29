@@ -13,10 +13,12 @@ import {
   BarChart3,
   Settings,
   ArrowUpRight,
+  Landmark,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useFinanceStore } from "@/lib/store";
+import { computeGstr2bStatus } from "@/lib/finance";
 
 const NAV_GROUPS = [
   {
@@ -26,9 +28,9 @@ const NAV_GROUPS = [
         href: "/dashboard",
         label: "Dashboard",
         icon: LayoutDashboard,
-        chip: "bg-accent-soft text-accent border-accent-border/70",
-        activePill: "from-accent-soft via-violet-soft/70 to-cyan-soft/50 border-accent-border",
-        badge: "bg-gradient-to-r from-accent to-violet text-white",
+        chip: "bg-accent-soft text-accent border-accent-border/75",
+        activePill: "from-accent-soft via-forest-soft/65 to-amber-soft/45 border-accent-border",
+        badge: "bg-gradient-to-r from-accent to-forest text-white",
       },
     ],
   },
@@ -39,23 +41,23 @@ const NAV_GROUPS = [
         href: "/payables",
         label: "Payables (AP)",
         icon: FileText,
-        chip: "bg-violet-soft text-violet border-violet-border/70",
-        activePill: "from-violet-soft via-accent-soft/65 to-surface border-violet-border",
-        badge: "bg-gradient-to-r from-violet to-accent text-white",
+        chip: "bg-forest-soft text-forest border-forest-border/75",
+        activePill: "from-forest-soft via-accent-soft/65 to-surface border-forest-border",
+        badge: "bg-gradient-to-r from-forest to-accent text-white",
       },
       {
         href: "/receivables",
         label: "Receivables (AR)",
         icon: ArrowDownLeft,
-        chip: "bg-cyan-soft text-cyan border-cyan-border/70",
-        activePill: "from-cyan-soft via-teal-soft/70 to-surface border-cyan-border",
-        badge: "bg-gradient-to-r from-cyan to-teal text-white",
+        chip: "bg-amber-soft text-amber border-amber-border/80",
+        activePill: "from-amber-soft via-warning-soft/60 to-surface border-amber-border",
+        badge: "bg-gradient-to-r from-amber-bright to-amber text-white",
       },
       {
         href: "/reconciliation",
         label: "Reconciliation",
         icon: GitCompareArrows,
-        chip: "bg-success-soft text-success-dark border-success-border/70",
+        chip: "bg-success-soft text-success-dark border-success-border/75",
         activePill: "from-success-soft via-teal-soft/65 to-surface border-success-border",
         badge: "bg-gradient-to-r from-success to-teal text-white",
       },
@@ -63,9 +65,9 @@ const NAV_GROUPS = [
         href: "/expenses",
         label: "Expenses",
         icon: Receipt,
-        chip: "bg-warning-soft text-warning-dark border-warning-border/70",
-        activePill: "from-warning-soft via-rose-soft/60 to-surface border-warning-border",
-        badge: "bg-gradient-to-r from-warning to-rose text-white",
+        chip: "bg-warning-soft text-warning-dark border-warning-border/80",
+        activePill: "from-warning-soft via-amber-soft/60 to-surface border-warning-border",
+        badge: "bg-gradient-to-r from-amber-bright to-clay text-white",
       },
     ],
   },
@@ -73,20 +75,28 @@ const NAV_GROUPS = [
     label: "Insights & System",
     items: [
       {
+        href: "/compliance",
+        label: "GST & TDS",
+        icon: Landmark,
+        chip: "bg-amber-soft text-amber border-amber-border/75",
+        activePill: "from-amber-soft via-warning-soft/50 to-surface border-amber-border",
+        badge: "bg-gradient-to-r from-amber-bright to-amber text-white",
+      },
+      {
         href: "/reports",
         label: "Reports & MIS",
         icon: BarChart3,
-        chip: "bg-rose-soft text-rose border-rose-border/70",
-        activePill: "from-rose-soft via-violet-soft/60 to-surface border-rose-border",
-        badge: "bg-gradient-to-r from-rose to-violet text-white",
+        chip: "bg-clay-soft text-clay border-clay-border/75",
+        activePill: "from-clay-soft via-amber-soft/50 to-surface border-clay-border",
+        badge: "bg-gradient-to-r from-clay to-amber text-white",
       },
       {
         href: "/settings",
         label: "Settings",
         icon: Settings,
-        chip: "bg-teal-soft text-teal border-teal-border/70",
-        activePill: "from-teal-soft via-cyan-soft/60 to-surface border-teal-border",
-        badge: "bg-gradient-to-r from-teal to-cyan text-white",
+        chip: "bg-teal-soft text-teal border-teal-border/75",
+        activePill: "from-teal-soft via-accent-soft/55 to-surface border-teal-border",
+        badge: "bg-gradient-to-r from-teal to-accent text-white",
       },
     ],
   },
@@ -95,10 +105,10 @@ const NAV_GROUPS = [
 export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[12px] bg-gradient-to-br from-accent via-violet to-cyan text-white shadow-indigo-glow ring-1 ring-white/40">
+      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[12px] bg-gradient-to-br from-accent via-forest to-amber-bright text-white shadow-accent-glow ring-1 ring-white/40">
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/35 to-transparent"
+          className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent"
         />
         <svg viewBox="0 0 24 24" className="relative h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2">
           <path d="M4.5 16.5L9.8 11.2L13.6 14.8L19.5 7.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -110,7 +120,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
           <p className="text-[15px] font-semibold tracking-[-0.02em] text-ink">
             Sentient<span className="text-gradient font-bold">.</span>
           </p>
-          <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-violet">
+          <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-amber">
             Finance Suite
           </p>
         </div>
@@ -139,11 +149,15 @@ export function Sidebar({
   const openRecon = reconMatches.filter(
     (m) => m.status === "suggested" || m.status === "unmatched"
   ).length;
+  const complianceFlagCount = computeGstr2bStatus(apInvoices).rows.filter(
+    (r) => r.bucket !== "eligible"
+  ).length;
 
   const badgeCount: Record<string, number> = {
     "/payables": pendingAp,
     "/expenses": pendingExp,
     "/reconciliation": openRecon,
+    "/compliance": complianceFlagCount,
   };
 
   const navContent = (
@@ -229,13 +243,13 @@ export function Sidebar({
       </div>
 
       <div className="space-y-3 border-t border-hairline/90 pt-4">
-        <div className="relative overflow-hidden rounded-[18px] border border-violet-border/80 bg-gradient-to-br from-accent-soft via-violet-soft/80 to-cyan-soft/75 p-3.5 shadow-xs">
+        <div className="badge-sheen relative overflow-hidden rounded-[18px] border border-accent-border/80 bg-gradient-to-br from-accent-soft via-surface to-amber-soft/75 p-3.5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-violet">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">
               <span className="h-1.5 w-1.5 rounded-pill bg-success animate-pulse-soft" />
               Local Demo Live
             </span>
-            <span className="rounded-md bg-gradient-to-r from-accent to-violet px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+            <span className="rounded-md bg-gradient-to-r from-accent to-forest px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
               ₹ INR
             </span>
           </div>

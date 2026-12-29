@@ -3,14 +3,14 @@ import { cn } from "@/lib/cn";
 
 export interface ProgressBarProps {
   value: number; // 0-100
-  tone?: "accent" | "cyan" | "success" | "warning" | "danger";
+  tone?: "accent" | "amber" | "success" | "warning" | "danger";
   size?: "sm" | "md";
   className?: string;
 }
 
 const barTone = {
   accent: "bg-accent",
-  cyan: "bg-cyan",
+  amber: "bg-amber-bright",
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-danger",

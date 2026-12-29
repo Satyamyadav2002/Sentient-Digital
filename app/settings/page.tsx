@@ -10,6 +10,7 @@ import { Toggle } from "@/components/atoms/Toggle";
 import { Button } from "@/components/atoms/Button";
 import { Modal } from "@/components/atoms/Modal";
 import { Divider } from "@/components/atoms/Divider";
+import { SpotlightCard } from "@/components/motion/SpotlightCard";
 import { useFinanceStore } from "@/lib/store";
 import { formatINR } from "@/lib/format";
 
@@ -152,7 +153,7 @@ export default function SettingsPage() {
         </form>
 
         <div className="space-y-5 lg:col-span-4">
-          <div className="rounded-card border border-hairline bg-surface p-6 shadow-card space-y-3">
+          <SpotlightCard className="rounded-card border border-hairline editorial-surface p-6 space-y-3">
             <div className="flex items-center gap-2 text-accent">
               <ShieldCheck className="h-5 w-5" />
               <h2 className="text-base font-semibold text-ink">Local Persistence</h2>
@@ -162,9 +163,9 @@ export default function SettingsPage() {
               your browser under <code className="rounded bg-surface-subtle px-1.5 py-0.5 text-ink">sd-finance-demo-v1</code>.
               Zero external APIs or credentials are used.
             </p>
-          </div>
+          </SpotlightCard>
 
-          <div className="rounded-card border border-danger-border bg-danger-soft/35 p-6 shadow-card space-y-3">
+          <SpotlightCard className="rounded-card border border-danger-border bg-danger-soft/35 p-6 shadow-card space-y-3">
             <h2 className="text-base font-semibold text-danger-dark">
               Reset Demo Data
             </h2>
@@ -179,7 +180,7 @@ export default function SettingsPage() {
             >
               Reset demo data
             </Button>
-          </div>
+          </SpotlightCard>
         </div>
       </div>
 

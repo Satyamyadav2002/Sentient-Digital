@@ -9,11 +9,13 @@ import {
   ArrowUpDown,
   ShieldCheck,
   AlertTriangle,
+  FileCode2,
 } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
 import {
   AP_CATEGORIES,
   buildApCsv,
+  buildTallyXml,
   calculateGst,
   DEMO_TODAY,
   runInvoiceValidation,
@@ -50,6 +52,7 @@ export function PayablesTable() {
   const rejectApInvoice = useFinanceStore((s) => s.rejectApInvoice);
   const scheduleApInvoice = useFinanceStore((s) => s.scheduleApInvoice);
   const markApPaid = useFinanceStore((s) => s.markApPaid);
+  const companyName = useFinanceStore((s) => s.settings.companyName);
   const pushToast = useFinanceStore((s) => s.pushToast);
 
   const [statusFilter, setStatusFilter] = useState<string>("All");
@@ -66,23 +69,27 @@ export function PayablesTable() {
   const [rejectReason, setRejectReason] = useState("");
 
   // Add invoice & simulated AI capture state
-  const [captureStage, setCaptureStage] = useState<number>(-1); // -1 idle, 0..3 running, 4 done
-  const [capturing, setCapturing] = useState(false);
-  const [form, setForm] = useState({
+  const emptyManualForm = () => ({
     vendor: "",
     vendorEmail: "",
     gstin: "",
     invoiceNo: "",
     category: "Software" as ApCategory,
-    taxableAmount: "45000",
+    taxableAmount: "",
     gstRate: "18",
     issueDate: DEMO_TODAY,
-    dueDate: "2027-01-12",
-    poNumber: "PO-26-441",
-    poMatched: true,
-    confidence: 95,
-    lineDescription: "Cloud infrastructure & managed services",
+    dueDate: "",
+    poNumber: "",
+    grnNumber: "",
+    poMatched: false,
+    source: "manual" as "manual" | "ai-capture",
+    confidence: null as number | null,
+    lineDescription: "",
   });
+
+  const [captureStage, setCaptureStage] = useState<number>(-1); // -1 idle, 0..3 running, 4 done
+  const [capturing, setCapturing] = useState(false);
+  const [form, setForm] = useState(emptyManualForm);
 
   const combinedSearch = (localSearch || globalSearch).trim().toLowerCase();
 
@@ -163,6 +170,20 @@ export function PayablesTable() {
     });
   };
 
+  const handleExportTally = () => {
+    downloadFile(
+      "sentient-tally-vouchers.xml",
+      buildTallyXml(filtered, companyName),
+      "application/xml;charset=utf-8"
+    );
+    const activeCount = filtered.filter((i) => i.status !== "Rejected").length;
+    pushToast({
+      title: "TallyPrime XML exported",
+      description: `${activeCount} Purchase vouchers ready for Tally import`,
+      tone: "success",
+    });
+  };
+
   const runSimulatedCapture = () => {
     setCapturing(true);
     setCaptureStage(0);
@@ -177,6 +198,8 @@ export function PayablesTable() {
     )}`;
     const conf = Math.floor(82 + Math.random() * 17);
     const poMatch = Math.random() > 0.2;
+    const poSuffix = Math.floor(440 + Math.random() * 50);
+    const grnSuffix = Math.floor(910 + Math.random() * 80);
 
     const timers = [450, 950, 1450, 1950];
     timers.forEach((delay, idx) => {
@@ -193,8 +216,10 @@ export function PayablesTable() {
             gstRate: String(tpl.gstRate),
             issueDate: DEMO_TODAY,
             dueDate: "2027-01-15",
-            poNumber: `PO-26-${Math.floor(440 + Math.random() * 50)}`,
+            poNumber: `PO-26-${poSuffix}`,
+            grnNumber: `GRN-${grnSuffix}`,
             poMatched: poMatch,
+            source: "ai-capture",
             confidence: conf,
             lineDescription: tpl.lineItem,
           });
@@ -230,29 +255,34 @@ export function PayablesTable() {
       });
       return;
     }
+    const hasPo = form.poNumber.trim().length > 0;
+    const hasGrn = form.grnNumber.trim().length > 0;
     addApInvoice({
       vendor: form.vendor.trim(),
-      vendorEmail: form.vendorEmail || "billing@vendor-demo.in",
-      gstin: form.gstin || "29AABCV1234K1Z5",
+      vendorEmail: form.vendorEmail.trim(),
+      gstin: form.gstin.trim().toUpperCase(),
       invoiceNo: form.invoiceNo.trim(),
       category: form.category,
       taxableAmount: liveTaxable,
       gstRate: liveGstRate,
       issueDate: form.issueDate,
       dueDate: form.dueDate,
-      poNumber: form.poNumber || "PO-26-NEW",
-      poMatched: form.poMatched,
-      confidence: form.confidence,
-      lineDescription: form.lineDescription || `${form.category} services`,
+      poNumber: form.poNumber.trim(),
+      grnNumber: form.grnNumber.trim() || undefined,
+      poMatched: hasPo && hasGrn ? form.poMatched : false,
+      source: form.source,
+      confidence: form.source === "ai-capture" ? form.confidence : null,
+      lineDescription: form.lineDescription.trim(),
     });
     setAddOpen(false);
     setCaptureStage(-1);
+    setForm(emptyManualForm());
   };
 
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex flex-col gap-3 rounded-card border border-hairline bg-surface p-4 card-bevel sm:p-5">
+      <div className="flex flex-col gap-3 rounded-card border border-hairline editorial-surface p-4 sm:p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <SearchBar
             value={localSearch}
@@ -274,6 +304,14 @@ export function PayablesTable() {
             <Button
               variant="secondary"
               size="sm"
+              leftIcon={<FileCode2 className="h-4 w-4" />}
+              onClick={handleExportTally}
+            >
+              Tally XML
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               leftIcon={<Download className="h-4 w-4" />}
               onClick={handleExport}
             >
@@ -283,8 +321,9 @@ export function PayablesTable() {
               size="sm"
               leftIcon={<Plus className="h-4 w-4" />}
               onClick={() => {
-                setAddOpen(true);
+                setForm(emptyManualForm());
                 setCaptureStage(-1);
+                setAddOpen(true);
               }}
             >
               Add vendor invoice
@@ -299,7 +338,7 @@ export function PayablesTable() {
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-card border border-hairline bg-surface card-bevel">
+      <div className="overflow-hidden rounded-card border border-hairline editorial-surface">
         {filtered.length === 0 ? (
           <div className="p-8">
             <EmptyState
@@ -401,7 +440,7 @@ export function PayablesTable() {
         open={addOpen}
         onClose={() => setAddOpen(false)}
         title="Add vendor invoice"
-        description="Simulate AI OCR extraction with live GSTIN, arithmetic & duplicate checks."
+        description="Enter details manually (no fields are invented) or run simulated AI capture."
         maxWidth="lg"
         footer={
           <>
@@ -444,6 +483,19 @@ export function PayablesTable() {
           </div>
 
           <form id="add-ap-form" onSubmit={handleSubmitNew} className="space-y-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted">Entry mode</span>
+              {form.source === "ai-capture" && form.confidence !== null ? (
+                <Badge tone="accent">
+                  Simulated AI capture · {form.confidence}% confidence
+                </Badge>
+              ) : (
+                <Badge tone="neutral">
+                  Manual entry · No AI confidence fabricated
+                </Badge>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label="Vendor name"
@@ -460,12 +512,21 @@ export function PayablesTable() {
                 placeholder="INV-26-901"
               />
               <Input
-                label="GSTIN"
+                label="GSTIN (optional)"
                 value={form.gstin}
                 onChange={(e) =>
                   setForm({ ...form, gstin: e.target.value.toUpperCase() })
                 }
-                placeholder="27AABCC4829K1Z5"
+                placeholder="Leave blank if unavailable"
+              />
+              <Input
+                label="Vendor email (optional)"
+                type="email"
+                value={form.vendorEmail}
+                onChange={(e) =>
+                  setForm({ ...form, vendorEmail: e.target.value })
+                }
+                placeholder="Leave blank if unavailable"
               />
               <Select
                 label="Category"
@@ -484,6 +545,7 @@ export function PayablesTable() {
                 onChange={(e) =>
                   setForm({ ...form, taxableAmount: e.target.value })
                 }
+                placeholder="Enter amount"
               />
               <Select
                 label="GST slab"
@@ -498,17 +560,64 @@ export function PayablesTable() {
                 ]}
               />
               <Input
+                label="Line description (optional)"
+                value={form.lineDescription}
+                onChange={(e) =>
+                  setForm({ ...form, lineDescription: e.target.value })
+                }
+                placeholder="Leave blank if not specified"
+              />
+              <Input
+                label="PO number (optional)"
+                value={form.poNumber}
+                onChange={(e) => {
+                  const nextPo = e.target.value;
+                  setForm({
+                    ...form,
+                    poNumber: nextPo,
+                    poMatched: nextPo.trim() && form.grnNumber.trim() ? form.poMatched : false,
+                  });
+                }}
+                placeholder="No PO → Unmatched"
+              />
+              <Input
+                label="GRN number (optional)"
+                value={form.grnNumber}
+                onChange={(e) => {
+                  const nextGrn = e.target.value;
+                  setForm({
+                    ...form,
+                    grnNumber: nextGrn,
+                    poMatched: form.poNumber.trim() && nextGrn.trim() ? form.poMatched : false,
+                  });
+                }}
+                placeholder="Required for 3-way match"
+              />
+              <Input
                 label="Issue date"
                 type="date"
                 value={form.issueDate}
                 onChange={(e) => setForm({ ...form, issueDate: e.target.value })}
               />
               <Input
-                label="Due date"
+                label="Due date (optional)"
                 type="date"
                 value={form.dueDate}
                 onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
               />
+            </div>
+
+            <div className="rounded-[12px] border border-hairline bg-canvas/80 px-3.5 py-2.5 text-xs text-muted">
+              PO Match preview:{" "}
+              <strong className="text-ink">
+                {!form.poNumber.trim()
+                  ? "No PO / Unmatched"
+                  : !form.grnNumber.trim()
+                  ? "PO only (No GRN) — 3-way match skipped"
+                  : form.poMatched
+                  ? "3-Way Matched"
+                  : "PO + GRN linked (Variance / Pending check)"}
+              </strong>
             </div>
 
             {/* Live GST + Validation preview */}

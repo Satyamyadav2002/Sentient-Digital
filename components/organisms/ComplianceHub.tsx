@@ -1,0 +1,391 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Download,
+  FileCode2,
+  ShieldCheck,
+  AlertTriangle,
+  Ban,
+  ArrowUpRight,
+} from "lucide-react";
+import { useFinanceStore } from "@/lib/store";
+import {
+  buildTallyXml,
+  buildTdsCsv,
+  computeGstr2bStatus,
+  computeTdsRegister,
+} from "@/lib/finance";
+import { downloadFile, formatINR, formatShortDate } from "@/lib/format";
+import { Button } from "@/components/atoms/Button";
+import { Badge } from "@/components/atoms/Badge";
+import { Amount } from "@/components/atoms/Amount";
+import { Chip } from "@/components/atoms/Chip";
+import { cn } from "@/lib/cn";
+
+type ComplianceTab = "gstr2b" | "tds" | "tally";
+
+export function ComplianceHub() {
+  const apInvoices = useFinanceStore((s) => s.apInvoices);
+  const companyName = useFinanceStore((s) => s.settings.companyName);
+  const pushToast = useFinanceStore((s) => s.pushToast);
+
+  const [tab, setTab] = useState<ComplianceTab>("gstr2b");
+  const [itcFilter, setItcFilter] = useState<string>("all");
+
+  const gstr2b = useMemo(() => computeGstr2bStatus(apInvoices), [apInvoices]);
+  const tds = useMemo(() => computeTdsRegister(apInvoices), [apInvoices]);
+  const xmlPreview = useMemo(
+    () => buildTallyXml(apInvoices, companyName),
+    [apInvoices, companyName]
+  );
+
+  const filteredGstrRows = useMemo(() => {
+    if (itcFilter === "all") return gstr2b.rows;
+    if (itcFilter === "held") {
+      return gstr2b.rows.filter(
+        (r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance"
+      );
+    }
+    return gstr2b.rows.filter((r) => r.bucket === itcFilter);
+  }, [gstr2b.rows, itcFilter]);
+
+  const handleDownloadTds = () => {
+    downloadFile(
+      "sentient-tds-register.csv",
+      buildTdsCsv(tds.rows),
+      "text/csv;charset=utf-8"
+    );
+    pushToast({
+      title: "TDS register exported",
+      description: `${tds.rows.length} payables written to CSV`,
+      tone: "success",
+    });
+  };
+
+  const handleDownloadTally = () => {
+    downloadFile(
+      "sentient-tally-vouchers.xml",
+      xmlPreview,
+      "application/xml;charset=utf-8"
+    );
+    const activeCount = apInvoices.filter((i) => i.status !== "Rejected").length;
+    pushToast({
+      title: "TallyPrime XML downloaded",
+      description: `${activeCount} Purchase vouchers ready for import`,
+      tone: "success",
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top KPI summary */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-[18px] border border-hairline bg-surface p-4 shadow-xs">
+          <p className="text-xs font-medium text-muted">Total Input GST</p>
+          <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+            {formatINR(gstr2b.totalItc)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted">
+            {gstr2b.rows.length} active purchase bills
+          </p>
+        </div>
+        <div className="rounded-[18px] border border-success-border bg-success-soft/55 p-4 shadow-xs">
+          <p className="text-xs font-medium text-success-dark">Eligible ITC (GSTR-2B)</p>
+          <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+            {formatINR(gstr2b.eligibleItc)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted">
+            Valid GSTIN + 3-way matched
+          </p>
+        </div>
+        <div className="rounded-[18px] border border-amber-border bg-amber-soft/65 p-4 shadow-xs">
+          <p className="text-xs font-medium text-amber">Held (PO / GRN / Variance)</p>
+          <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+            {formatINR(gstr2b.heldItc)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted">
+            Verify before claiming credit
+          </p>
+        </div>
+        <div className="rounded-[18px] border border-clay-border bg-clay-soft/60 p-4 shadow-xs">
+          <p className="text-xs font-medium text-clay">Blocked (GSTIN Missing)</p>
+          <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+            {formatINR(gstr2b.blockedItc)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted">
+            Cannot claim ITC without valid GSTIN
+          </p>
+        </div>
+      </div>
+
+      {/* Mode tabs + primary actions */}
+      <div className="flex flex-col gap-3 rounded-card border border-hairline bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2" role="tablist">
+          <Chip active={tab === "gstr2b"} onClick={() => setTab("gstr2b")}>
+            GSTR-2B ITC Match
+          </Chip>
+          <Chip active={tab === "tds"} onClick={() => setTab("tds")}>
+            TDS Register (194C/I/J)
+          </Chip>
+          <Chip active={tab === "tally"} onClick={() => setTab("tally")}>
+            TallyPrime XML Export
+          </Chip>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === "tds" && (
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<Download className="h-4 w-4" />}
+              onClick={handleDownloadTds}
+            >
+              Export TDS CSV
+            </Button>
+          )}
+          <Button
+            size="sm"
+            leftIcon={<FileCode2 className="h-4 w-4" />}
+            onClick={handleDownloadTally}
+          >
+            Download Tally XML
+          </Button>
+        </div>
+      </div>
+
+      {/* Tab 1: GSTR-2B ITC Match */}
+      {tab === "gstr2b" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip active={itcFilter === "all"} count={gstr2b.rows.length} onClick={() => setItcFilter("all")}>
+              All bills
+            </Chip>
+            <Chip
+              active={itcFilter === "eligible"}
+              count={gstr2b.rows.filter((r) => r.bucket === "eligible").length}
+              onClick={() => setItcFilter("eligible")}
+            >
+              Eligible
+            </Chip>
+            <Chip
+              active={itcFilter === "held"}
+              count={
+                gstr2b.rows.filter(
+                  (r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance"
+                ).length
+              }
+              onClick={() => setItcFilter("held")}
+            >
+              Held (No PO / Variance)
+            </Chip>
+            <Chip
+              active={itcFilter === "blocked-gstin"}
+              count={gstr2b.rows.filter((r) => r.bucket === "blocked-gstin").length}
+              onClick={() => setItcFilter("blocked-gstin")}
+            >
+              Blocked GSTIN
+            </Chip>
+          </div>
+
+          <div className="overflow-hidden rounded-card border border-hairline bg-surface">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-hairline bg-canvas text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    <th className="px-4 py-3">Vendor / Invoice</th>
+                    <th className="px-4 py-3">GSTIN</th>
+                    <th className="px-4 py-3">Issue Date</th>
+                    <th className="px-4 py-3 text-right">Input GST (ITC)</th>
+                    <th className="px-4 py-3">ITC Status</th>
+                    <th className="px-4 py-3">Compliance Note</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline/80">
+                  {filteredGstrRows.map((row) => (
+                    <tr key={row.invoice.id} className="hover:bg-surface-hover transition-colors">
+                      <td className="px-4 py-3.5">
+                        <Link
+                          href={`/invoices/${row.invoice.id}`}
+                          className="inline-flex items-center gap-1 font-medium text-ink hover:text-accent"
+                        >
+                          {row.invoice.vendor}
+                          <ArrowUpRight className="h-3.5 w-3.5 text-subtle" />
+                        </Link>
+                        <p className="text-xs text-muted tabular-nums">
+                          {row.invoice.invoiceNo}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-medium tabular-nums text-ink-secondary">
+                        {row.invoice.gstin || (
+                          <span className="text-clay font-semibold">Not provided</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs tabular-nums text-muted whitespace-nowrap">
+                        <div>{formatShortDate(row.invoice.issueDate)}</div>
+                        {row.rule37Risk && (
+                          <span className="text-[11px] font-semibold text-clay">
+                            Rule 37 risk ({row.daysSinceIssue}d)
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Amount value={row.itcAmount} className="font-semibold text-ink" />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge
+                          tone={
+                            row.bucket === "eligible"
+                              ? "success"
+                              : row.bucket === "blocked-gstin"
+                              ? "danger"
+                              : "warning"
+                          }
+                          dot
+                        >
+                          {row.bucket === "eligible" ? (
+                            <>
+                              <ShieldCheck className="h-3 w-3" /> Eligible
+                            </>
+                          ) : row.bucket === "blocked-gstin" ? (
+                            <>
+                              <Ban className="h-3 w-3" /> Blocked
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangle className="h-3 w-3" /> Held
+                            </>
+                          )}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-muted">{row.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 2: TDS Register */}
+      {tab === "tds" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-[16px] border border-hairline bg-surface p-4">
+              <p className="text-xs font-medium text-muted">Gross Vendor Bills</p>
+              <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+                {formatINR(tds.totalGross)}
+              </p>
+            </div>
+            <div className="rounded-[16px] border border-amber-border bg-amber-soft/65 p-4">
+              <p className="text-xs font-medium text-amber">Indicative TDS Provision</p>
+              <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+                {formatINR(tds.totalTds)}
+              </p>
+            </div>
+            <div className="rounded-[16px] border border-accent-border bg-accent-soft/55 p-4">
+              <p className="text-xs font-medium text-accent">Net Payout After TDS</p>
+              <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+                {formatINR(tds.totalNet)}
+              </p>
+            </div>
+          </div>
+
+          <p className="text-xs text-muted">
+            Indicative calculation preview based on bill category &amp; single-invoice threshold (194I Rent, 194J Professional/Tech Services, 194C Freight). Verify cumulative party thresholds and lower-deduction certificates with your CA before filing Form 26Q.
+          </p>
+
+          <div className="overflow-hidden rounded-card border border-hairline bg-surface">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[880px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-hairline bg-canvas text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    <th className="px-4 py-3">Vendor / Invoice</th>
+                    <th className="px-4 py-3">Category</th>
+                    <th className="px-4 py-3">Section</th>
+                    <th className="px-4 py-3 text-right">Taxable</th>
+                    <th className="px-4 py-3 text-right">TDS Rate</th>
+                    <th className="px-4 py-3 text-right">TDS Amount</th>
+                    <th className="px-4 py-3 text-right">Net Payout</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline/80">
+                  {tds.rows.map((r) => (
+                    <tr key={r.invoice.id} className="hover:bg-surface-hover transition-colors">
+                      <td className="px-4 py-3.5">
+                        <Link
+                          href={`/invoices/${r.invoice.id}`}
+                          className="font-medium text-ink hover:text-accent"
+                        >
+                          {r.invoice.vendor}
+                        </Link>
+                        <p className="text-xs text-muted tabular-nums">
+                          {r.invoice.invoiceNo}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-ink-secondary">
+                        {r.invoice.category}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge tone={r.ratePct > 0 ? "amber" : "neutral"}>
+                          {r.section}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Amount value={r.invoice.taxableAmount} className="text-ink-secondary" />
+                      </td>
+                      <td className="px-4 py-3.5 text-right text-xs font-medium tabular-nums text-muted">
+                        {r.ratePct > 0 ? `${r.ratePct}%` : "0%"}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Amount
+                          value={r.tdsAmount}
+                          className={cn(
+                            "font-semibold",
+                            r.tdsAmount > 0 ? "text-amber" : "text-subtle"
+                          )}
+                        />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Amount value={r.netPayable} className="font-semibold text-ink" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: TallyPrime XML Export */}
+      {tab === "tally" && (
+        <div className="space-y-4 rounded-card border border-hairline bg-surface p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-ink">
+                TallyPrime Purchase Voucher XML
+              </h2>
+              <p className="text-xs text-muted mt-0.5">
+                Generated directly from {gstr2b.rows.length} non-rejected payables for{" "}
+                <strong className="text-ink">{companyName}</strong>. Import via Gateway of Tally → Import → Vouchers.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              leftIcon={<Download className="h-4 w-4" />}
+              onClick={handleDownloadTally}
+            >
+              Download .xml
+            </Button>
+          </div>
+          <pre className="max-h-[440px] overflow-auto rounded-[14px] border border-hairline bg-canvas p-4 font-mono text-[11.5px] leading-relaxed text-ink-secondary">
+            {xmlPreview}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}

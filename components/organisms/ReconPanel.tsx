@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { RefreshCw, CheckCircle2, Sparkles, AlertCircle } from "lucide-react";
+import { RefreshCw, CheckCircle2, Sparkles, AlertCircle, Download } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
+import { buildReconCsv } from "@/lib/finance";
+import { downloadFile } from "@/lib/format";
 import { tokens } from "@/lib/tokens";
 import { Button } from "@/components/atoms/Button";
 import { FilterBar } from "@/components/molecules/FilterBar";
 import { MatchRow } from "@/components/molecules/MatchRow";
+import { BorderBeam } from "@/components/motion/BorderBeam";
 
 export function ReconPanel() {
   const bankLines = useFinanceStore((s) => s.bankLines);
@@ -18,6 +21,7 @@ export function ReconPanel() {
     (s) => s.createBookEntryForUnmatched
   );
   const runAutoMatch = useFinanceStore((s) => s.runAutoMatch);
+  const pushToast = useFinanceStore((s) => s.pushToast);
 
   const [filter, setFilter] = useState("all");
   const [matching, setMatching] = useState(false);
@@ -54,13 +58,36 @@ export function ReconPanel() {
     }, 950);
   };
 
+  const handleExport = () => {
+    downloadFile(
+      "sentient-bank-reconciliation.csv",
+      buildReconCsv(reconMatches, bankLines, bookEntries),
+      "text/csv;charset=utf-8"
+    );
+    pushToast({
+      title: "Reconciliation CSV exported",
+      description: `${reconMatches.length} bank lines exported`,
+      tone: "info",
+    });
+  };
+
   return (
     <div className="space-y-5">
-      {/* Summary Header Card with Ring */}
-      <div className="flex flex-col gap-5 rounded-card border border-violet-border/75 bg-gradient-to-br from-accent-soft/75 via-violet-soft/65 to-cyan-soft/65 p-6 card-bevel md:flex-row md:items-center md:justify-between">
+      {/* Summary Header Card with Ring & BorderBeam */}
+      <BorderBeam
+        className="rounded-card shadow-card"
+        innerClassName="flex flex-col gap-5 rounded-[20.5px] bg-gradient-to-br from-accent-soft/80 via-surface to-amber-soft/65 p-6 md:flex-row md:items-center md:justify-between"
+        durationSec={9}
+      >
         <div className="flex items-center gap-5">
           <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
             <svg className="h-24 w-24 -rotate-90" viewBox="0 0 100 100">
+              <defs>
+                <linearGradient id="recon-ring-grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor={tokens.colors.emerald} />
+                  <stop offset="100%" stopColor={tokens.colors.amberBright} />
+                </linearGradient>
+              </defs>
               <circle
                 cx="50"
                 cy="50"
@@ -74,7 +101,7 @@ export function ReconPanel() {
                 cy="50"
                 r={radius}
                 fill="none"
-                stroke={tokens.colors.indigo}
+                stroke="url(#recon-ring-grad)"
                 strokeWidth="9"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
@@ -92,7 +119,7 @@ export function ReconPanel() {
               HDFC Bank Statement · Dec 2026
             </h2>
             <p className="text-xs text-muted">
-              Matching engine evaluates amount proximity, settlement date drift & UTR/party similarity.
+              Matching engine evaluates amount proximity, settlement date drift &amp; UTR/party similarity.
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
               <span className="inline-flex items-center gap-1.5 font-medium text-success-dark">
@@ -111,14 +138,23 @@ export function ReconPanel() {
           </div>
         </div>
 
-        <Button
-          onClick={handleRun}
-          loading={matching}
-          leftIcon={<RefreshCw className="h-4 w-4" />}
-        >
-          Run auto-match
-        </Button>
-      </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="secondary"
+            onClick={handleExport}
+            leftIcon={<Download className="h-4 w-4" />}
+          >
+            Export CSV
+          </Button>
+          <Button
+            onClick={handleRun}
+            loading={matching}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            Run auto-match
+          </Button>
+        </div>
+      </BorderBeam>
 
       {/* Filters */}
       <FilterBar

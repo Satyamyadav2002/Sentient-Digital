@@ -5,7 +5,7 @@ import { getInitials } from "@/lib/format";
 export interface AvatarProps {
   name: string;
   size?: "sm" | "md" | "lg";
-  tone?: "accent" | "cyan" | "success" | "neutral";
+  tone?: "accent" | "amber" | "success" | "neutral";
   className?: string;
 }
 
@@ -17,7 +17,7 @@ const sizeMap = {
 
 const toneMap = {
   accent: "bg-accent-soft text-accent border-accent-border",
-  cyan: "bg-cyan-soft text-ink border-cyan-border",
+  amber: "bg-amber-soft text-amber border-amber-border",
   success: "bg-success-soft text-success-dark border-success-border",
   neutral: "bg-surface-subtle text-ink-secondary border-hairline",
 };

@@ -81,14 +81,18 @@ function makeApInvoice(
     approvalLevel,
     validationChecks,
     payments,
-    fieldConfidence: {
-      vendor: Math.min(99, partial.confidence + 1),
-      gstin: partial.gstin.length === 15 ? 98 : 79,
-      invoiceNo: Math.min(99, partial.confidence + 2),
-      taxableAmount: partial.confidence,
-      dueDate: Math.max(82, partial.confidence - 3),
-      poNumber: partial.poMatched ? 97 : 80,
-    },
+    source: partial.source ?? "ai-capture",
+    fieldConfidence:
+      partial.confidence !== null
+        ? {
+            vendor: Math.min(99, partial.confidence + 1),
+            gstin: partial.gstin.length === 15 ? 98 : 79,
+            invoiceNo: Math.min(99, partial.confidence + 2),
+            taxableAmount: partial.confidence,
+            dueDate: Math.max(82, partial.confidence - 3),
+            poNumber: partial.poMatched ? 97 : 80,
+          }
+        : null,
   };
 }
 
@@ -106,6 +110,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 162000,
       gstRate: 18,
       poNumber: "PO-26-412",
+      grnNumber: "GRN-884",
       poMatched: true,
       status: "Pending Approval",
       confidence: 98,
@@ -170,6 +175,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 280000,
       gstRate: 18,
       poNumber: "PO-26-301",
+      grnNumber: "GRN-852",
       poMatched: true,
       status: "Scheduled",
       scheduledDate: "2026-12-28",
@@ -232,6 +238,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 54000,
       gstRate: 18,
       poNumber: "PO-26-398",
+      grnNumber: "GRN-871",
       poMatched: false,
       status: "Overdue",
       confidence: 89,
@@ -288,6 +295,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 192000,
       gstRate: 18,
       poNumber: "PO-26-429",
+      grnNumber: "GRN-896",
       poMatched: true,
       status: "Pending Approval",
       confidence: 94,
@@ -342,6 +350,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 38000,
       gstRate: 18,
       poNumber: "PO-26-380",
+      grnNumber: "GRN-840",
       poMatched: true,
       status: "Paid",
       paidDate: "2026-12-14",
@@ -389,6 +398,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 7800,
       gstRate: 18,
       poNumber: "PO-26-310",
+      grnNumber: "GRN-812",
       poMatched: true,
       status: "Approved",
       confidence: 96,
@@ -426,6 +436,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 75000,
       gstRate: 18,
       poNumber: "PO-26-418",
+      grnNumber: "GRN-889",
       poMatched: true,
       status: "Pending Approval",
       confidence: 93,
@@ -473,6 +484,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 21500,
       gstRate: 5,
       poNumber: "PO-26-305",
+      grnNumber: "GRN-819",
       poMatched: true,
       status: "Paid",
       paidDate: "2026-12-18",
@@ -513,6 +525,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 42000,
       gstRate: 18,
       poNumber: "PO-26-435",
+      grnNumber: "GRN-902",
       poMatched: true,
       status: "Captured",
       confidence: 91,
@@ -550,6 +563,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       taxableAmount: 29500,
       gstRate: 12,
       poNumber: "PO-26-352",
+      grnNumber: "GRN-831",
       poMatched: true,
       status: "Paid",
       paidDate: "2026-12-09",
@@ -865,8 +879,8 @@ export function createSeedBookEntries(): BookEntry[] {
     { id: "br-07", date: "2026-11-29", party: "Vayu Logistics Pvt. Ltd.", reference: "RTGS26333812904", category: "Receivable", amount: 100000, type: "credit" },
     { id: "br-08", date: "2026-12-16", party: "HDFC Corporate Card Auto-Debit", reference: "HDFC-CC-1226", category: "Expenses", amount: 64200, type: "debit" },
     // Corresponding slightly differing entries for suggested matches
-    { id: "br-09", date: "2026-12-20", party: "Bharat FinServe (net of 2% TDS)", reference: "SD/26-27/141", category: "Receivable", amount: 188800, type: "credit" },
-    { id: "br-10", date: "2026-12-22", party: "Narayanan & Co. Retainer (net TDS)", reference: "NDV-AUD-2026", category: "Professional Services", amount: 45000, type: "debit" },
+    { id: "br-09", date: "2026-12-20", party: "Bharat FinServe (net of ~0.85% TDS/rounding)", reference: "SD/26-27/141", category: "Receivable", amount: 188800, type: "credit" },
+    { id: "br-10", date: "2026-12-22", party: "Narayanan & Co. Retainer (net 1% TDS)", reference: "NDV-AUD-2026", category: "Professional Services", amount: 45000, type: "debit" },
   ];
 }
 
@@ -880,8 +894,8 @@ export function createSeedReconMatches(): ReconMatch[] {
     { id: "recon-bk-06", bankLineId: "bk-06", bookEntryId: "br-06", confidence: 99, status: "auto-matched", reason: "Exact amount · same day · reference match" },
     { id: "recon-bk-07", bankLineId: "bk-07", bookEntryId: "br-07", confidence: 98, status: "auto-matched", reason: "Exact amount · same day · reference match" },
     { id: "recon-bk-08", bankLineId: "bk-08", bookEntryId: "br-08", confidence: 96, status: "auto-matched", reason: "Exact amount · same day · reference match" },
-    { id: "recon-bk-09", bankLineId: "bk-09", bookEntryId: "br-09", confidence: 81, status: "suggested", reason: "Amount within 1% (2% TDS diff) · 1d date drift · party match" },
-    { id: "recon-bk-10", bankLineId: "bk-10", bookEntryId: "br-10", confidence: 76, status: "suggested", reason: "Amount within 1% (TDS deducted) · 1d date drift · party match" },
+    { id: "recon-bk-09", bankLineId: "bk-09", bookEntryId: "br-09", confidence: 81, status: "suggested", reason: "Amount within 1% (₹1,600 / 0.85% diff) · 1d date drift · party match" },
+    { id: "recon-bk-10", bankLineId: "bk-10", bookEntryId: "br-10", confidence: 76, status: "suggested", reason: "Amount within 1% (₹450 / 1.00% TDS diff) · 1d date drift · party match" },
     { id: "recon-bk-11", bankLineId: "bk-11", bookEntryId: null, confidence: 0, status: "unmatched", reason: "Unbooked bank service charge & GST — create journal entry" },
     { id: "recon-bk-12", bankLineId: "bk-12", bookEntryId: null, confidence: 0, status: "unmatched", reason: "Unidentified inward remittance — verify UTR & customer" },
   ];

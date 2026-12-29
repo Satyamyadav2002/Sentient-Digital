@@ -6,6 +6,7 @@ import { TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { tokens } from "@/lib/tokens";
 import { formatINR } from "@/lib/format";
+import { SpotlightCard } from "@/components/motion/SpotlightCard";
 
 export interface StatCardProps {
   label: string;
@@ -15,42 +16,42 @@ export interface StatCardProps {
   delta?: string;
   deltaTone?: "success" | "warning" | "danger" | "neutral";
   icon?: React.ReactNode;
-  accent?: "indigo" | "cyan" | "success" | "warning" | "danger";
+  accent?: "emerald" | "amber" | "success" | "warning" | "danger";
   subtitle?: string;
   sparkline?: number[];
   className?: string;
 }
 
 const cardWash = {
-  indigo: "bg-gradient-to-br from-surface via-accent-soft/55 to-violet-soft/65 border-accent-border/75",
-  cyan: "bg-gradient-to-br from-surface via-cyan-soft/60 to-teal-soft/65 border-cyan-border/80",
+  emerald: "bg-gradient-to-br from-surface via-accent-soft/65 to-forest-soft/60 border-accent-border/80",
+  amber: "bg-gradient-to-br from-surface via-amber-soft/75 to-surface border-amber-border/85",
   success: "bg-gradient-to-br from-surface via-success-soft/60 to-teal-soft/55 border-success-border/80",
-  warning: "bg-gradient-to-br from-surface via-warning-soft/70 to-rose-soft/40 border-warning-border/85",
-  danger: "bg-gradient-to-br from-surface via-rose-soft/70 to-danger-soft/55 border-rose-border/85",
+  warning: "bg-gradient-to-br from-surface via-warning-soft/75 to-amber-soft/45 border-warning-border/85",
+  danger: "bg-gradient-to-br from-surface via-clay-soft/70 to-danger-soft/50 border-clay-border/85",
 };
 
 const iconTone = {
-  indigo: "bg-gradient-to-br from-accent to-violet text-white border-transparent shadow-indigo-glow",
-  cyan: "bg-gradient-to-br from-cyan to-teal text-white border-transparent shadow-sm",
+  emerald: "bg-gradient-to-br from-accent to-forest text-white border-transparent shadow-accent-glow",
+  amber: "bg-gradient-to-br from-amber-bright to-amber text-white border-transparent shadow-sm",
   success: "bg-gradient-to-br from-success to-teal text-white border-transparent shadow-sm",
-  warning: "bg-gradient-to-br from-warning to-rose text-white border-transparent shadow-sm",
-  danger: "bg-gradient-to-br from-rose to-danger text-white border-transparent shadow-sm",
+  warning: "bg-gradient-to-br from-warning to-clay text-white border-transparent shadow-sm",
+  danger: "bg-gradient-to-br from-clay to-danger text-white border-transparent shadow-sm",
 };
 
 const topBarTone = {
-  indigo: "from-accent via-violet to-cyan",
-  cyan: "from-cyan via-teal to-success",
-  success: "from-success via-teal to-cyan",
-  warning: "from-warning via-rose to-violet",
-  danger: "from-rose via-danger to-warning",
+  emerald: "from-accent via-teal to-amber-bright",
+  amber: "from-amber-bright via-amber to-accent",
+  success: "from-success via-teal to-accent",
+  warning: "from-amber-bright via-warning to-clay",
+  danger: "from-clay via-danger to-warning",
 };
 
 const sparkColorMap = {
-  indigo: tokens.colors.violet,
-  cyan: tokens.colors.teal,
+  emerald: tokens.colors.emerald,
+  amber: tokens.colors.amberBright,
   success: tokens.colors.success,
   warning: tokens.colors.warning,
-  danger: tokens.colors.rose,
+  danger: tokens.colors.clay,
 };
 
 function MiniSparkline({
@@ -104,7 +105,7 @@ export function StatCard({
   delta,
   deltaTone = "success",
   icon,
-  accent = "indigo",
+  accent = "emerald",
   subtitle,
   sparkline,
   className,
@@ -142,71 +143,74 @@ export function StatCard({
   return (
     <motion.div
       whileHover={{ y: -4 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className={cn(
-        "group relative overflow-hidden rounded-card border p-5 card-bevel transition-all hover:shadow-lift",
-        cardWash[accent],
-        className
-      )}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      className={cn("h-full", className)}
     >
-      {/* Vivid top gradient ribbon */}
-      <div
-        aria-hidden="true"
+      <SpotlightCard
         className={cn(
-          "absolute inset-x-0 top-0 h-[3.5px] bg-gradient-to-r",
-          topBarTone[accent]
+          "group h-full rounded-card border p-5 card-bevel transition-shadow hover:shadow-lift",
+          cardWash[accent]
         )}
-      />
+      >
+        {/* Vivid top gradient ribbon */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            "absolute inset-x-0 top-0 h-[3.5px] bg-gradient-to-r",
+            topBarTone[accent]
+          )}
+        />
 
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-secondary/80">
-            {label}
-          </p>
-          <p className="text-[26px] font-bold tracking-[-0.03em] text-ink tabular-nums leading-tight">
-            {rendered}
-          </p>
-        </div>
-        {icon && (
-          <div
-            className={cn(
-              "flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3",
-              iconTone[accent]
-            )}
-          >
-            {icon}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary/80">
+              {label}
+            </p>
+            <p className="text-[27px] font-bold tracking-[-0.032em] text-ink tabular-nums leading-tight">
+              {rendered}
+            </p>
           </div>
-        )}
-      </div>
-
-      <div className="mt-4 flex items-end justify-between gap-2">
-        <div className="space-y-1">
-          {delta && (
-            <span
+          {icon && (
+            <div
               className={cn(
-                "inline-flex items-center gap-1 rounded-pill border px-2.5 py-0.5 text-[11px] font-semibold bg-surface/90 shadow-xs",
-                deltaTone === "success" && "border-success-border text-success-dark",
-                deltaTone === "warning" && "border-warning-border text-warning-dark",
-                deltaTone === "danger" && "border-rose-border text-rose",
-                deltaTone === "neutral" && "border-hairline text-muted"
+                "flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3",
+                iconTone[accent]
               )}
             >
-              {deltaTone === "success" ? (
-                <TrendingUp className="h-3 w-3" />
-              ) : deltaTone === "danger" ? (
-                <TrendingDown className="h-3 w-3" />
-              ) : null}
-              {delta}
-            </span>
-          )}
-          {subtitle && (
-            <p className="text-[11px] font-medium text-muted">{subtitle}</p>
+              {icon}
+            </div>
           )}
         </div>
-        {sparkline && (
-          <MiniSparkline points={sparkline} color={sparkColorMap[accent]} />
-        )}
-      </div>
+
+        <div className="mt-4 flex items-end justify-between gap-2">
+          <div className="space-y-1">
+            {delta && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-pill border px-2.5 py-0.5 text-[11px] font-semibold bg-surface/92 shadow-xs",
+                  deltaTone === "success" && "border-success-border text-success-dark",
+                  deltaTone === "warning" && "border-warning-border text-warning-dark",
+                  deltaTone === "danger" && "border-clay-border text-clay",
+                  deltaTone === "neutral" && "border-hairline text-muted"
+                )}
+              >
+                {deltaTone === "success" ? (
+                  <TrendingUp className="h-3 w-3" />
+                ) : deltaTone === "danger" ? (
+                  <TrendingDown className="h-3 w-3" />
+                ) : null}
+                {delta}
+              </span>
+            )}
+            {subtitle && (
+              <p className="text-[11px] font-medium text-muted">{subtitle}</p>
+            )}
+          </div>
+          {sparkline && (
+            <MiniSparkline points={sparkline} color={sparkColorMap[accent]} />
+          )}
+        </div>
+      </SpotlightCard>
     </motion.div>
   );
 }

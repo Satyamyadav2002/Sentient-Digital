@@ -10,6 +10,10 @@ export interface SearchBarProps {
   placeholder?: string;
   className?: string;
   globalShortcut?: boolean;
+  onFocus?: () => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  onClear?: () => void;
+  autoComplete?: string;
 }
 
 export function SearchBar({
@@ -18,6 +22,10 @@ export function SearchBar({
   placeholder = "Search vendors, invoices, GSTIN…",
   className,
   globalShortcut = false,
+  onFocus,
+  onKeyDown,
+  onClear,
+  autoComplete = "off",
 }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -47,6 +55,9 @@ export function SearchBar({
         ref={inputRef}
         type="text"
         value={value}
+        autoComplete={autoComplete}
+        onFocus={onFocus}
+        onKeyDown={onKeyDown}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
@@ -56,7 +67,11 @@ export function SearchBar({
         <button
           type="button"
           aria-label="Clear search"
-          onClick={() => onChange("")}
+          onClick={() => {
+            onChange("");
+            onClear?.();
+            inputRef.current?.focus();
+          }}
           className="absolute right-2.5 rounded-pill p-1 text-subtle hover:bg-surface-subtle hover:text-ink"
         >
           <X className="h-3.5 w-3.5" />

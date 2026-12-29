@@ -21,30 +21,47 @@ const config: Config = {
         hairline: tokens.colors.hairline,
         "hairline-strong": tokens.colors.hairlineStrong,
         accent: {
-          DEFAULT: tokens.colors.indigo,
-          hover: tokens.colors.indigoHover,
-          soft: tokens.colors.indigoSoft,
-          border: tokens.colors.indigoBorder,
+          DEFAULT: tokens.colors.emerald,
+          hover: tokens.colors.emeraldHover,
+          soft: tokens.colors.emeraldSoft,
+          border: tokens.colors.emeraldBorder,
         },
-        violet: {
-          DEFAULT: tokens.colors.violet,
-          soft: tokens.colors.violetSoft,
-          border: tokens.colors.violetBorder,
+        forest: {
+          DEFAULT: tokens.colors.forest,
+          soft: tokens.colors.forestSoft,
+          border: tokens.colors.forestBorder,
         },
-        cyan: {
-          DEFAULT: tokens.colors.cyan,
-          soft: tokens.colors.cyanSoft,
-          border: tokens.colors.cyanBorder,
+        amber: {
+          DEFAULT: tokens.colors.amber,
+          bright: tokens.colors.amberBright,
+          soft: tokens.colors.amberSoft,
+          border: tokens.colors.amberBorder,
         },
         teal: {
           DEFAULT: tokens.colors.teal,
           soft: tokens.colors.tealSoft,
           border: tokens.colors.tealBorder,
         },
+        clay: {
+          DEFAULT: tokens.colors.clay,
+          soft: tokens.colors.claySoft,
+          border: tokens.colors.clayBorder,
+        },
+        // Keep legacy semantic aliases routed to the emerald/amber palette
+        violet: {
+          DEFAULT: tokens.colors.forest,
+          soft: tokens.colors.forestSoft,
+          border: tokens.colors.forestBorder,
+        },
+        cyan: {
+          DEFAULT: tokens.colors.amberBright,
+          soft: tokens.colors.amberSoft,
+          border: tokens.colors.amberBorder,
+        },
         rose: {
-          DEFAULT: tokens.colors.rose,
-          soft: tokens.colors.roseSoft,
-          border: tokens.colors.roseBorder,
+          DEFAULT: tokens.colors.clay,
+          soft: tokens.colors.claySoft,
+          border: tokens.colors.clayBorder,
         },
         success: {
           DEFAULT: tokens.colors.success,
@@ -80,7 +97,7 @@ const config: Config = {
         card: tokens.shadow.card,
         lift: tokens.shadow.lift,
         modal: tokens.shadow.modal,
-        "indigo-glow": tokens.shadow.indigoGlow,
+        "accent-glow": tokens.shadow.accentGlow,
       },
       keyframes: {
         marquee: {

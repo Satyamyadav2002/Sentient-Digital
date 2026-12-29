@@ -28,6 +28,7 @@ import { Modal } from "@/components/atoms/Modal";
 import { SearchBar } from "@/components/molecules/SearchBar";
 import { FilterBar } from "@/components/molecules/FilterBar";
 import { EmptyState } from "@/components/molecules/EmptyState";
+import { SpotlightCard } from "@/components/motion/SpotlightCard";
 import { cn } from "@/lib/cn";
 
 export function ReceivablesTable() {
@@ -127,10 +128,10 @@ export function ReceivablesTable() {
   };
 
   const bucketColors = [
-    "border-success-border bg-gradient-to-br from-success-soft/80 to-teal-soft/55",
-    "border-cyan-border bg-gradient-to-br from-cyan-soft/80 to-accent-soft/45",
-    "border-warning-border bg-gradient-to-br from-warning-soft/85 to-rose-soft/40",
-    "border-rose-border bg-gradient-to-br from-rose-soft/85 to-danger-soft/55",
+    "border-success-border bg-gradient-to-br from-success-soft/80 to-teal-soft/50",
+    "border-amber-border bg-gradient-to-br from-amber-soft/80 to-canvas",
+    "border-warning-border bg-gradient-to-br from-warning-soft/85 to-clay-soft/30",
+    "border-clay-border bg-gradient-to-br from-clay-soft/85 to-danger-soft/50",
   ];
 
   return (
@@ -138,10 +139,10 @@ export function ReceivablesTable() {
       {/* Aging buckets */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {aging.map((b, i) => (
-          <div
+          <SpotlightCard
             key={b.key}
             className={cn(
-              "rounded-[18px] border p-4 shadow-xs transition-transform hover:-translate-y-0.5",
+              "rounded-[18px] border p-4 shadow-xs transition-transform hover:-translate-y-0.5 hover:shadow-card",
               bucketColors[i]
             )}
           >
@@ -152,7 +153,7 @@ export function ReceivablesTable() {
             <p className="mt-0.5 text-[11px] text-muted">
               {b.count} open {b.count === 1 ? "invoice" : "invoices"}
             </p>
-          </div>
+          </SpotlightCard>
         ))}
       </div>
 

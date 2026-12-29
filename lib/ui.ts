@@ -3,10 +3,10 @@ import { ApStatus, ArStatus, ExpenseStatus, ReconStatus } from "./types";
 export type BadgeTone =
   | "neutral"
   | "accent"
-  | "violet"
-  | "cyan"
+  | "forest"
+  | "amber"
   | "teal"
-  | "rose"
+  | "clay"
   | "success"
   | "warning"
   | "danger";
@@ -18,13 +18,13 @@ export function apStatusTone(status: ApStatus): BadgeTone {
     case "Approved":
       return "teal";
     case "Scheduled":
-      return "violet";
+      return "forest";
     case "Captured":
-      return "cyan";
+      return "amber";
     case "Pending Approval":
       return "warning";
     case "Overdue":
-      return "rose";
+      return "clay";
     case "Rejected":
       return "danger";
   }
@@ -39,7 +39,7 @@ export function arStatusTone(status: ArStatus): BadgeTone {
     case "Partially Paid":
       return "warning";
     case "Overdue":
-      return "rose";
+      return "clay";
   }
 }
 
@@ -52,7 +52,7 @@ export function expenseStatusTone(status: ExpenseStatus): BadgeTone {
     case "Pending Approval":
       return "warning";
     case "Rejected":
-      return "rose";
+      return "clay";
   }
 }
 
@@ -66,6 +66,6 @@ export function reconStatusTone(status: ReconStatus): BadgeTone {
       return "warning";
     case "unmatched":
     case "rejected":
-      return "rose";
+      return "clay";
   }
 }

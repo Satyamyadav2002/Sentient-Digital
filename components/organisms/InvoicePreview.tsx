@@ -10,9 +10,12 @@ import {
   AlertTriangle,
   FileText,
   Clock,
+  Printer,
+  Link2,
 } from "lucide-react";
 import { ApInvoice } from "@/lib/types";
 import { apStatusTone } from "@/lib/ui";
+import { getPoMatchMeta } from "@/lib/finance";
 import { useFinanceStore } from "@/lib/store";
 import { formatINR, formatRelativeTime, formatShortDate } from "@/lib/format";
 import { Badge } from "@/components/atoms/Badge";
@@ -20,6 +23,7 @@ import { Button } from "@/components/atoms/Button";
 import { Amount } from "@/components/atoms/Amount";
 import { Input } from "@/components/atoms/Input";
 import { Modal } from "@/components/atoms/Modal";
+import { Toggle } from "@/components/atoms/Toggle";
 import { DetailLayout } from "@/components/templates/DetailLayout";
 import { cn } from "@/lib/cn";
 
@@ -28,6 +32,7 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
   const rejectApInvoice = useFinanceStore((s) => s.rejectApInvoice);
   const scheduleApInvoice = useFinanceStore((s) => s.scheduleApInvoice);
   const markApPaid = useFinanceStore((s) => s.markApPaid);
+  const attachPoGrn = useFinanceStore((s) => s.attachPoGrn);
   const companyName = useFinanceStore((s) => s.settings.companyName);
 
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -36,6 +41,10 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
   );
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [poInput, setPoInput] = useState(invoice.poNumber);
+  const [grnInput, setGrnInput] = useState(invoice.grnNumber || "");
+  const [linkMatched, setLinkMatched] = useState(invoice.poMatched);
 
   const canApprove =
     invoice.status === "Pending Approval" ||
@@ -43,13 +52,48 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
     invoice.status === "Overdue";
   const canPay = invoice.status === "Approved" || invoice.status === "Scheduled";
 
-  const extractedFields = [
-    { label: "Vendor Name", value: invoice.vendor, conf: invoice.fieldConfidence.vendor },
-    { label: "GSTIN", value: invoice.gstin, conf: invoice.fieldConfidence.gstin },
-    { label: "Invoice Number", value: invoice.invoiceNo, conf: invoice.fieldConfidence.invoiceNo },
-    { label: "Taxable Amount", value: formatINR(invoice.taxableAmount), conf: invoice.fieldConfidence.taxableAmount },
-    { label: "Due Date", value: formatShortDate(invoice.dueDate), conf: invoice.fieldConfidence.dueDate },
-    { label: "PO Reference", value: invoice.poNumber, conf: invoice.fieldConfidence.poNumber },
+  const poMeta = getPoMatchMeta(invoice);
+  const isAiCaptured = invoice.confidence !== null && invoice.fieldConfidence !== null;
+
+  const extractedFields: { label: string; value: string; conf: number | null }[] = [
+    {
+      label: "Vendor Name",
+      value: invoice.vendor,
+      conf: invoice.fieldConfidence ? invoice.fieldConfidence.vendor : null,
+    },
+    {
+      label: "GSTIN",
+      value: invoice.gstin || "Not provided",
+      conf: invoice.fieldConfidence ? invoice.fieldConfidence.gstin : null,
+    },
+    {
+      label: "Invoice Number",
+      value: invoice.invoiceNo,
+      conf: invoice.fieldConfidence ? invoice.fieldConfidence.invoiceNo : null,
+    },
+    {
+      label: "Taxable Amount",
+      value: formatINR(invoice.taxableAmount),
+      conf: invoice.fieldConfidence ? invoice.fieldConfidence.taxableAmount : null,
+    },
+    {
+      label: "Due Date",
+      value: invoice.dueDate ? formatShortDate(invoice.dueDate) : "Not provided",
+      conf: invoice.fieldConfidence ? invoice.fieldConfidence.dueDate : null,
+    },
+    {
+      label: "PO Reference",
+      value: invoice.poNumber || "None",
+      conf:
+        invoice.fieldConfidence && invoice.poNumber
+          ? invoice.fieldConfidence.poNumber
+          : null,
+    },
+    {
+      label: "GRN Reference",
+      value: invoice.grnNumber || "None",
+      conf: null,
+    },
   ];
 
   const header = (
@@ -59,19 +103,43 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
           <Badge tone={apStatusTone(invoice.status)} dot>
             {invoice.status}
           </Badge>
-          <Badge tone={invoice.poMatched ? "success" : "warning"}>
-            {invoice.poMatched ? "3-Way Matched" : "Variance Flagged"}
-          </Badge>
-          <Badge tone="neutral">AI Confidence {invoice.confidence}%</Badge>
+          <Badge tone={poMeta.tone}>{poMeta.detailLabel}</Badge>
+          {isAiCaptured ? (
+            <Badge tone="accent">AI Confidence {invoice.confidence}%</Badge>
+          ) : (
+            <Badge tone="neutral">Manual entry</Badge>
+          )}
         </div>
         <h1 className="text-2xl font-semibold text-ink">{invoice.vendor}</h1>
         <p className="text-sm text-muted tabular-nums">
           {invoice.invoiceNo} · Issued {formatShortDate(invoice.issueDate)} · Due{" "}
-          {formatShortDate(invoice.dueDate)} · Approval: {invoice.approvalLevel}
+          {invoice.dueDate ? formatShortDate(invoice.dueDate) : "—"} · Approval:{" "}
+          {invoice.approvalLevel}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<Printer className="h-4 w-4" />}
+          onClick={() => window.print()}
+        >
+          Print / PDF
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<Link2 className="h-4 w-4" />}
+          onClick={() => {
+            setPoInput(invoice.poNumber);
+            setGrnInput(invoice.grnNumber || "");
+            setLinkMatched(invoice.poMatched);
+            setLinkOpen(true);
+          }}
+        >
+          {invoice.poNumber ? "Edit PO / GRN" : "Attach PO / GRN"}
+        </Button>
         {canApprove && (
           <>
             <Button
@@ -135,14 +203,23 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
                   Tax Invoice
                 </p>
                 <p className="mt-1 text-lg font-semibold text-ink">{invoice.vendor}</p>
-                <p className="text-xs text-muted tabular-nums">GSTIN: {invoice.gstin}</p>
-                <p className="text-xs text-muted">{invoice.vendorEmail}</p>
+                <p className="text-xs text-muted tabular-nums">
+                  GSTIN: {invoice.gstin || "Not provided"}
+                </p>
+                {invoice.vendorEmail && (
+                  <p className="text-xs text-muted">{invoice.vendorEmail}</p>
+                )}
               </div>
               <div className="text-right text-xs tabular-nums">
                 <p className="font-semibold text-ink">{invoice.invoiceNo}</p>
                 <p className="text-muted">Date: {formatShortDate(invoice.issueDate)}</p>
-                <p className="text-muted">Due: {formatShortDate(invoice.dueDate)}</p>
-                <p className="text-muted">PO: {invoice.poNumber}</p>
+                <p className="text-muted">
+                  Due: {invoice.dueDate ? formatShortDate(invoice.dueDate) : "—"}
+                </p>
+                <p className="text-muted">PO: {invoice.poNumber || "None"}</p>
+                {invoice.grnNumber && (
+                  <p className="text-muted">GRN: {invoice.grnNumber}</p>
+                )}
               </div>
             </div>
 
@@ -160,18 +237,31 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
                 </tr>
               </thead>
               <tbody>
-                {invoice.lineItems.map((li) => (
-                  <tr key={li.id} className="border-b border-hairline/60">
-                    <td className="py-2.5 text-ink">{li.description}</td>
-                    <td className="py-2.5 text-right tabular-nums text-muted">{li.invQty}</td>
-                    <td className="py-2.5 text-right tabular-nums text-muted">
-                      {formatINR(li.invRate)}
+                {invoice.lineItems.length === 0 ? (
+                  <tr className="border-b border-hairline/60">
+                    <td className="py-2.5 italic text-muted">
+                      No line item description provided
                     </td>
+                    <td className="py-2.5 text-right tabular-nums text-muted">—</td>
+                    <td className="py-2.5 text-right tabular-nums text-muted">—</td>
                     <td className="py-2.5 text-right tabular-nums font-medium text-ink">
-                      {formatINR(li.invQty * li.invRate)}
+                      {formatINR(invoice.taxableAmount)}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  invoice.lineItems.map((li) => (
+                    <tr key={li.id} className="border-b border-hairline/60">
+                      <td className="py-2.5 text-ink">{li.description}</td>
+                      <td className="py-2.5 text-right tabular-nums text-muted">{li.invQty}</td>
+                      <td className="py-2.5 text-right tabular-nums text-muted">
+                        {formatINR(li.invRate)}
+                      </td>
+                      <td className="py-2.5 text-right tabular-nums font-medium text-ink">
+                        {formatINR(li.invQty * li.invRate)}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
 
@@ -199,70 +289,110 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
 
       {/* 3-Way Match Panel */}
       <section className="rounded-card border border-hairline bg-surface p-6 shadow-card">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-ink">
               3-Way Match (PO vs GRN vs Invoice)
             </h2>
             <p className="text-xs text-muted">
-              Reference {invoice.poNumber} · Automated quantity & unit rate comparison
+              {poMeta.canThreeWayMatch
+                ? `References ${invoice.poNumber} · ${invoice.grnNumber} · Quantity & unit rate check`
+                : invoice.poNumber
+                ? `PO ${invoice.poNumber} recorded · Awaiting GRN before 3-way matching`
+                : "No Purchase Order (PO) or GRN attached to this invoice"}
             </p>
           </div>
-          <Badge tone={invoice.poMatched ? "success" : "warning"} dot>
-            {invoice.poMatched ? "Verified" : "Needs review"}
+          <Badge tone={poMeta.tone} dot>
+            {poMeta.label}
           </Badge>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[540px] border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-hairline text-muted uppercase tracking-wider text-[10px]">
-                <th className="py-2 pr-3">Line Item</th>
-                <th className="py-2 px-2 text-right">PO Qty</th>
-                <th className="py-2 px-2 text-right">GRN Qty</th>
-                <th className="py-2 px-2 text-right">Inv Qty</th>
-                <th className="py-2 px-2 text-right">PO Rate</th>
-                <th className="py-2 px-2 text-right">Inv Rate</th>
-                <th className="py-2 pl-3 text-right">Result</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoice.lineItems.map((li) => (
-                <tr
-                  key={li.id}
-                  className={cn(
-                    "border-b border-hairline/70",
-                    li.status === "mismatch" && "bg-warning-soft/45"
-                  )}
-                >
-                  <td className="py-3 pr-3">
-                    <p className="font-medium text-ink">{li.description}</p>
-                    {li.note && (
-                      <p className="mt-0.5 text-[11px] text-warning-dark">{li.note}</p>
-                    )}
-                  </td>
-                  <td className="py-3 px-2 text-right tabular-nums">{li.poQty}</td>
-                  <td className="py-3 px-2 text-right tabular-nums">{li.grnQty}</td>
-                  <td className="py-3 px-2 text-right tabular-nums font-medium">{li.invQty}</td>
-                  <td className="py-3 px-2 text-right tabular-nums">{formatINR(li.poRate)}</td>
-                  <td
+        {!poMeta.canThreeWayMatch ? (
+          <div className="rounded-[14px] border border-dashed border-hairline-strong bg-canvas/80 p-5 text-xs leading-relaxed text-muted">
+            {!invoice.poNumber ? (
+              <p>
+                <strong className="text-ink">No PO / Unmatched:</strong> 3-way matching only runs when both a Purchase Order (PO) and Goods Receipt Note (GRN) exist. No PO, GRN, or variance figures have been generated for this manual invoice.
+              </p>
+            ) : (
+              <p>
+                <strong className="text-ink">Pending GRN:</strong> Purchase Order{" "}
+                <span className="font-medium text-ink tabular-nums">{invoice.poNumber}</span>{" "}
+                is linked, but no GRN is recorded yet. 3-way match comparison requires both PO and GRN records.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-hairline text-muted uppercase tracking-wider text-[10px]">
+                  <th className="py-2 pr-3">Line Item</th>
+                  <th className="py-2 px-2 text-right">PO Qty</th>
+                  <th className="py-2 px-2 text-right">GRN Qty</th>
+                  <th className="py-2 px-2 text-right">Inv Qty</th>
+                  <th className="py-2 px-2 text-right">PO Rate</th>
+                  <th className="py-2 px-2 text-right">Inv Rate</th>
+                  <th className="py-2 pl-3 text-right">Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice.lineItems.map((li) => (
+                  <tr
+                    key={li.id}
                     className={cn(
-                      "py-3 px-2 text-right tabular-nums font-medium",
-                      li.invRate !== li.poRate && "text-danger-dark"
+                      "border-b border-hairline/70",
+                      li.status === "mismatch" && "bg-warning-soft/45"
                     )}
                   >
-                    {formatINR(li.invRate)}
-                  </td>
-                  <td className="py-3 pl-3 text-right">
-                    <Badge tone={li.status === "matched" ? "success" : "warning"}>
-                      {li.status === "matched" ? "Match" : "Mismatch"}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    <td className="py-3 pr-3">
+                      <p className="font-medium text-ink">{li.description}</p>
+                      {li.note && (
+                        <p className="mt-0.5 text-[11px] text-warning-dark">{li.note}</p>
+                      )}
+                    </td>
+                    <td className="py-3 px-2 text-right tabular-nums">
+                      {li.poQty ?? "—"}
+                    </td>
+                    <td className="py-3 px-2 text-right tabular-nums">
+                      {li.grnQty ?? "—"}
+                    </td>
+                    <td className="py-3 px-2 text-right tabular-nums font-medium">
+                      {li.invQty}
+                    </td>
+                    <td className="py-3 px-2 text-right tabular-nums">
+                      {li.poRate !== null ? formatINR(li.poRate) : "—"}
+                    </td>
+                    <td
+                      className={cn(
+                        "py-3 px-2 text-right tabular-nums font-medium",
+                        li.poRate !== null && li.invRate !== li.poRate && "text-danger-dark"
+                      )}
+                    >
+                      {formatINR(li.invRate)}
+                    </td>
+                    <td className="py-3 pl-3 text-right">
+                      <Badge
+                        tone={
+                          li.status === "matched"
+                            ? "success"
+                            : li.status === "mismatch"
+                            ? "warning"
+                            : "neutral"
+                        }
+                      >
+                        {li.status === "matched"
+                          ? "Match"
+                          : li.status === "mismatch"
+                          ? "Mismatch"
+                          : "Unverified"}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </>
   );
@@ -272,7 +402,7 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
       {/* Extracted fields with confidence */}
       <section className="rounded-card border border-hairline bg-surface p-5 shadow-card space-y-3">
         <h2 className="text-base font-semibold text-ink">
-          Extracted fields & confidence
+          {isAiCaptured ? "Extracted fields & confidence" : "Entered invoice fields"}
         </h2>
         <div className="space-y-2.5">
           {extractedFields.map((f) => (
@@ -286,11 +416,13 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
                   {f.value}
                 </p>
               </div>
-              <Badge
-                tone={f.conf >= 92 ? "success" : f.conf >= 82 ? "accent" : "warning"}
-              >
-                {f.conf}%
-              </Badge>
+              {f.conf !== null && (
+                <Badge
+                  tone={f.conf >= 92 ? "success" : f.conf >= 82 ? "accent" : "warning"}
+                >
+                  {f.conf}%
+                </Badge>
+              )}
             </div>
           ))}
         </div>
@@ -443,6 +575,60 @@ export function InvoicePreview({ invoice }: { invoice: ApInvoice }) {
           onChange={(e) => setRejectReason(e.target.value)}
           placeholder="Specify mismatch or dispute…"
         />
+      </Modal>
+
+      <Modal
+        open={linkOpen}
+        onClose={() => setLinkOpen(false)}
+        title={invoice.poNumber ? "Edit PO / GRN reference" : "Attach PO / GRN reference"}
+        description="3-way matching runs only when both a real PO and GRN reference are provided. Leave blank to keep Unmatched."
+        maxWidth="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setLinkOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                attachPoGrn(invoice.id, poInput, grnInput, linkMatched);
+                setLinkOpen(false);
+              }}
+            >
+              Save reference
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <Input
+            label="PO Number (optional)"
+            value={poInput}
+            onChange={(e) => {
+              const val = e.target.value;
+              setPoInput(val);
+              if (!val.trim() || !grnInput.trim()) setLinkMatched(false);
+            }}
+            placeholder="Leave blank if no PO"
+          />
+          <Input
+            label="GRN Number (optional)"
+            value={grnInput}
+            onChange={(e) => {
+              const val = e.target.value;
+              setGrnInput(val);
+              if (!poInput.trim() || !val.trim()) setLinkMatched(false);
+            }}
+            placeholder="Required for 3-way match"
+          />
+          {poInput.trim() && grnInput.trim() && (
+            <Toggle
+              checked={linkMatched}
+              onChange={setLinkMatched}
+              label="Quantities & rates match PO/GRN"
+              description="Turn off to flag this invoice as a 3-way match variance."
+            />
+          )}
+        </div>
       </Modal>
     </>
   );

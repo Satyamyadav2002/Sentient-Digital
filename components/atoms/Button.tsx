@@ -15,13 +15,13 @@ export interface ButtonProps
 
 const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
   primary:
-    "bg-gradient-to-r from-accent via-violet to-accent bg-[length:180%_100%] text-white hover:bg-right shadow-indigo-glow border border-violet/25",
+    "bg-gradient-to-r from-accent via-forest to-accent bg-[length:180%_100%] text-white hover:bg-right shadow-accent-glow border border-forest/25",
   secondary:
-    "bg-surface text-ink hover:bg-accent-soft/45 border border-hairline-strong/80 shadow-xs hover:border-accent-border",
+    "bg-surface text-ink hover:bg-accent-soft/55 border border-hairline-strong/90 shadow-xs hover:border-accent-border",
   ghost:
-    "bg-transparent text-ink-secondary hover:bg-accent-soft/60 hover:text-accent border border-transparent",
+    "bg-transparent text-ink-secondary hover:bg-accent-soft/70 hover:text-accent border border-transparent",
   danger:
-    "bg-gradient-to-r from-danger-soft to-rose-soft text-danger-dark hover:brightness-95 border border-rose-border",
+    "bg-gradient-to-r from-danger-soft to-clay-soft text-danger-dark hover:brightness-95 border border-clay-border",
   success:
     "bg-gradient-to-r from-success-soft to-teal-soft text-success-dark hover:brightness-95 border border-success-border",
 };

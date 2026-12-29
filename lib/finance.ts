@@ -67,6 +67,156 @@ export function validateGstin(gstin: string): boolean {
   return GSTIN_REGEX.test(gstin.trim().toUpperCase());
 }
 
+export type PoMatchStatus = "matched" | "variance" | "pending-grn" | "unmatched";
+
+export interface PoMatchMeta {
+  status: PoMatchStatus;
+  label: string;
+  detailLabel: string;
+  tone: "success" | "warning" | "neutral";
+  canThreeWayMatch: boolean;
+}
+
+export function getPoMatchMeta(
+  inv: Pick<ApInvoice, "poNumber" | "grnNumber" | "poMatched">
+): PoMatchMeta {
+  const hasPo = Boolean(inv.poNumber?.trim());
+  const hasGrn = Boolean(inv.grnNumber?.trim());
+
+  if (!hasPo) {
+    return {
+      status: "unmatched",
+      label: "No PO / Unmatched",
+      detailLabel: "No PO / Unmatched",
+      tone: "neutral",
+      canThreeWayMatch: false,
+    };
+  }
+  if (!hasGrn) {
+    return {
+      status: "pending-grn",
+      label: "PO only (No GRN)",
+      detailLabel: "PO linked · Pending GRN",
+      tone: "warning",
+      canThreeWayMatch: false,
+    };
+  }
+  if (inv.poMatched) {
+    return {
+      status: "matched",
+      label: "Matched",
+      detailLabel: "3-Way Matched",
+      tone: "success",
+      canThreeWayMatch: true,
+    };
+  }
+  return {
+    status: "variance",
+    label: "Variance",
+    detailLabel: "Variance Flagged",
+    tone: "warning",
+    canThreeWayMatch: true,
+  };
+}
+
+export interface DashboardMetrics {
+  cashPosition: number;
+  payablesDueWeek: number;
+  payablesDueCount: number;
+  overdueAr: number;
+  overdueArCount: number;
+  apCount: number;
+  pendingApCount: number;
+  arCount: number;
+  pendingExpenseCount: number;
+  totalReconLines: number;
+  matchedLines: number;
+  suggestedLines: number;
+  unmatchedLines: number;
+  matchRate: number;
+  matchedAvgConfidence: number;
+  suggestedAvgConfidence: number;
+}
+
+export function computeDashboardMetrics(state: {
+  apInvoices: ApInvoice[];
+  arInvoices: ArInvoice[];
+  reconMatches: ReconMatch[];
+  expenses: ExpenseClaim[];
+  settings: Pick<FinanceSettings, "baseCashBalance">;
+}): DashboardMetrics {
+  const collected = state.arInvoices.reduce((s, i) => s + i.paidAmount, 0);
+  const paidOut = state.apInvoices
+    .filter((i) => i.status === "Paid")
+    .reduce((s, i) => s + i.totalAmount, 0);
+  const reimbursed = state.expenses
+    .filter((e) => e.status === "Reimbursed")
+    .reduce((s, e) => s + e.amount, 0);
+  const cashPosition = state.settings.baseCashBalance + collected - paidOut - reimbursed;
+
+  const dueSoon = state.apInvoices
+    .filter((i) => i.status !== "Paid" && i.status !== "Rejected")
+    .filter((i) => Boolean(i.dueDate) && daysBetween(DEMO_TODAY, i.dueDate) <= 7);
+  const payablesDueWeek = dueSoon.reduce((s, i) => s + i.totalAmount, 0);
+  const payablesDueCount = dueSoon.length;
+
+  const overdueArList = state.arInvoices.filter(
+    (i) => i.status !== "Paid" && i.daysOverdue > 0
+  );
+  const overdueAr = overdueArList.reduce(
+    (s, i) => s + Math.max(0, i.totalAmount - i.paidAmount),
+    0
+  );
+  const overdueArCount = overdueArList.length;
+
+  const pendingApCount = state.apInvoices.filter(
+    (i) => i.status === "Pending Approval" || i.status === "Captured"
+  ).length;
+  const pendingExpenseCount = state.expenses.filter(
+    (e) => e.status === "Pending Approval"
+  ).length;
+
+  const totalReconLines = state.reconMatches.length;
+  const matchedList = state.reconMatches.filter(
+    (m) => m.status === "auto-matched" || m.status === "accepted"
+  );
+  const suggestedList = state.reconMatches.filter((m) => m.status === "suggested");
+  const unmatchedLines = state.reconMatches.filter((m) => m.status === "unmatched").length;
+  const matchedLines = matchedList.length;
+  const matchRate = totalReconLines
+    ? Math.round((matchedLines / totalReconLines) * 100)
+    : 0;
+  const matchedAvgConfidence = matchedList.length
+    ? Math.round(
+        matchedList.reduce((s, m) => s + m.confidence, 0) / matchedList.length
+      )
+    : 0;
+  const suggestedAvgConfidence = suggestedList.length
+    ? Math.round(
+        suggestedList.reduce((s, m) => s + m.confidence, 0) / suggestedList.length
+      )
+    : 0;
+
+  return {
+    cashPosition,
+    payablesDueWeek,
+    payablesDueCount,
+    overdueAr,
+    overdueArCount,
+    apCount: state.apInvoices.length,
+    pendingApCount,
+    arCount: state.arInvoices.length,
+    pendingExpenseCount,
+    totalReconLines,
+    matchedLines,
+    suggestedLines: suggestedList.length,
+    unmatchedLines,
+    matchRate,
+    matchedAvgConfidence,
+    suggestedAvgConfidence,
+  };
+}
+
 export function runInvoiceValidation(params: {
   invoiceNo: string;
   gstin: string;
@@ -79,26 +229,36 @@ export function runInvoiceValidation(params: {
   dueDate: string;
   existingInvoiceNos: string[];
 }): ValidationCheck[] {
-  const gstinValid = validateGstin(params.gstin);
+  const cleanGstin = params.gstin.trim().toUpperCase();
+  const gstinProvided = cleanGstin.length > 0;
+  const gstinValid = gstinProvided && validateGstin(cleanGstin);
   const expectedTotal = Math.round(
     params.taxableAmount + params.cgst + params.sgst + params.igst
   );
   const mathValid = Math.abs(expectedTotal - Math.round(params.totalAmount)) <= 2;
-  const isDuplicate = params.existingInvoiceNos.some(
-    (no) => no.trim().toLowerCase() === params.invoiceNo.trim().toLowerCase()
-  );
+  const isDuplicate =
+    params.invoiceNo.trim().length > 0 &&
+    params.existingInvoiceNos.some(
+      (no) => no.trim().toLowerCase() === params.invoiceNo.trim().toLowerCase()
+    );
+  const dueProvided = params.dueDate.trim().length > 0;
   const issueTime = new Date(params.issueDate).getTime();
   const dueTime = new Date(params.dueDate).getTime();
   const dueSanity =
-    !Number.isNaN(issueTime) && !Number.isNaN(dueTime) && dueTime >= issueTime;
+    dueProvided &&
+    !Number.isNaN(issueTime) &&
+    !Number.isNaN(dueTime) &&
+    dueTime >= issueTime;
 
   return [
     {
       id: "chk-gstin",
       label: "GSTIN format",
       passed: gstinValid,
-      detail: gstinValid
-        ? `Valid 15-char GSTIN (${params.gstin.toUpperCase()})`
+      detail: !gstinProvided
+        ? "Not provided — enter vendor GSTIN for ITC verification"
+        : gstinValid
+        ? `Valid 15-char GSTIN (${cleanGstin})`
         : "GSTIN does not match statutory 15-character pattern",
     },
     {
@@ -113,7 +273,9 @@ export function runInvoiceValidation(params: {
       id: "chk-due",
       label: "Due date sanity",
       passed: dueSanity,
-      detail: dueSanity
+      detail: !dueProvided
+        ? "Not provided"
+        : dueSanity
         ? `Due ${formatShortDate(params.dueDate)} is on or after issue date`
         : "Due date falls before invoice issue date",
     },
@@ -151,6 +313,11 @@ export function computeApAging(invoices: ApInvoice[]): AgingBucketSummary[] {
   ];
   for (const inv of invoices) {
     if (inv.status === "Paid" || inv.status === "Rejected") continue;
+    if (!inv.dueDate) {
+      buckets[0].amount += inv.totalAmount;
+      buckets[0].count += 1;
+      continue;
+    }
     const overdue = daysBetween(inv.dueDate, DEMO_TODAY);
     const idx = overdue <= 0 ? 0 : overdue <= 30 ? 1 : overdue <= 60 ? 2 : 3;
     buckets[idx].amount += inv.totalAmount;
@@ -190,10 +357,10 @@ export function scoreReconPair(bank: BankLine, book: BookEntry): { score: number
     reasons.push("Exact amount");
   } else if (amtRatio <= 0.01) {
     score += 42;
-    reasons.push("Amount within 1% (rounding/TDS)");
+    reasons.push(`Amount within 1% (${formatINR(diffAmt)} / ${(amtRatio * 100).toFixed(2)}% diff)`);
   } else if (amtRatio <= 0.05) {
     score += 24;
-    reasons.push("Amount within 5%");
+    reasons.push(`Amount within 5% (${(amtRatio * 100).toFixed(2)}% diff)`);
   }
 
   const dayDiff = Math.abs(daysBetween(bank.date, book.date));
@@ -505,7 +672,8 @@ export function buildApCsv(invoices: ApInvoice[]): string {
     "SGST (INR)",
     "Total (INR)",
     "PO Number",
-    "PO Matched",
+    "GRN Number",
+    "PO Match",
     "Approval Level",
     "Status",
   ];
@@ -522,7 +690,8 @@ export function buildApCsv(invoices: ApInvoice[]): string {
       i.sgst,
       i.totalAmount,
       i.poNumber,
-      i.poMatched ? "Yes" : "No",
+      i.grnNumber ?? "",
+      getPoMatchMeta(i).label,
       i.approvalLevel,
       i.status,
     ]
@@ -564,6 +733,311 @@ export function buildArCsv(invoices: ArInvoice[]): string {
       .join(",")
   );
   return [headers.join(","), ...rows].join("\n");
+}
+
+function xmlEscape(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function buildTallyXml(invoices: ApInvoice[], companyName: string): string {
+  const active = invoices.filter((i) => i.status !== "Rejected");
+  const vouchers = active
+    .map((inv) => {
+      const dateStr = (inv.issueDate || DEMO_TODAY).replace(/-/g, "");
+      const poInfo = inv.poNumber ? `PO: ${inv.poNumber}${inv.grnNumber ? ` / GRN: ${inv.grnNumber}` : ""}` : "No PO";
+      const narration = `${inv.invoiceNo} | ${inv.category} | ${poInfo}${inv.gstin ? ` | GSTIN: ${inv.gstin}` : ""}`;
+      return `      <TALLYMESSAGE xmlns:UDF="TallyUDF">
+        <VOUCHER VCHTYPE="Purchase" ACTION="Create">
+          <DATE>${dateStr}</DATE>
+          <VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>
+          <REFERENCE>${xmlEscape(inv.invoiceNo)}</REFERENCE>
+          <PARTYLEDGERNAME>${xmlEscape(inv.vendor)}</PARTYLEDGERNAME>
+          <NARRATION>${xmlEscape(narration)}</NARRATION>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>${xmlEscape(inv.vendor)}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+            <AMOUNT>${inv.totalAmount.toFixed(2)}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>${xmlEscape(inv.category)} Expense</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <AMOUNT>-${inv.taxableAmount.toFixed(2)}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>Input CGST</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <AMOUNT>-${inv.cgst.toFixed(2)}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>Input SGST</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <AMOUNT>-${inv.sgst.toFixed(2)}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+        </VOUCHER>
+      </TALLYMESSAGE>`;
+    })
+    .join("\n");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>Vouchers</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>${xmlEscape(companyName)}</SVCURRENTCOMPANY>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+${vouchers}
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>`;
+}
+
+export function buildReconCsv(
+  matches: ReconMatch[],
+  bankLines: BankLine[],
+  bookEntries: BookEntry[]
+): string {
+  const headers = [
+    "Status",
+    "Confidence %",
+    "Bank Date",
+    "Bank Description",
+    "Bank Ref",
+    "Bank Type",
+    "Bank Amount (INR)",
+    "Book Date",
+    "Book Party",
+    "Book Ref",
+    "Book Amount (INR)",
+    "Variance (INR)",
+    "Reason",
+  ];
+  const rows = matches.map((m) => {
+    const bk = bankLines.find((b) => b.id === m.bankLineId);
+    const br = m.bookEntryId
+      ? bookEntries.find((e) => e.id === m.bookEntryId)
+      : undefined;
+    const variance = bk && br ? Math.abs(bk.amount - br.amount) : "";
+    return [
+      m.status,
+      m.confidence,
+      bk?.date ?? "",
+      bk?.description ?? "",
+      bk?.reference ?? "",
+      bk?.type ?? "",
+      bk?.amount ?? "",
+      br?.date ?? "",
+      br?.party ?? "",
+      br?.reference ?? "",
+      br?.amount ?? "",
+      variance,
+      m.reason,
+    ]
+      .map(csvEscape)
+      .join(",");
+  });
+  return [headers.join(","), ...rows].join("\n");
+}
+
+export interface Gstr2bRow {
+  invoice: ApInvoice;
+  itcAmount: number;
+  bucket: "eligible" | "blocked-gstin" | "hold-variance" | "hold-no-po";
+  reason: string;
+  daysSinceIssue: number;
+  rule37Risk: boolean;
+}
+
+export function computeGstr2bStatus(invoices: ApInvoice[]) {
+  const rows: Gstr2bRow[] = invoices
+    .filter((i) => i.status !== "Rejected")
+    .map((inv) => {
+      const itcAmount = inv.cgst + inv.sgst + inv.igst;
+      const gstinValid = Boolean(inv.gstin.trim()) && validateGstin(inv.gstin);
+      const poMeta = getPoMatchMeta(inv);
+      const daysSinceIssue = inv.issueDate
+        ? Math.max(0, daysBetween(inv.issueDate, DEMO_TODAY))
+        : 0;
+      const rule37Risk = inv.status !== "Paid" && daysSinceIssue >= 150;
+
+      if (!gstinValid) {
+        return {
+          invoice: inv,
+          itcAmount,
+          bucket: "blocked-gstin",
+          reason: !inv.gstin.trim()
+            ? "Missing GSTIN — ITC cannot be claimed"
+            : "Invalid GSTIN format — verify before filing",
+          daysSinceIssue,
+          rule37Risk,
+        };
+      }
+      if (!poMeta.canThreeWayMatch) {
+        return {
+          invoice: inv,
+          itcAmount,
+          bucket: "hold-no-po",
+          reason: !inv.poNumber.trim()
+            ? "No PO / Unmatched — awaiting review"
+            : "Pending GRN — 3-way check incomplete",
+          daysSinceIssue,
+          rule37Risk,
+        };
+      }
+      if (poMeta.status === "variance") {
+        return {
+          invoice: inv,
+          itcAmount,
+          bucket: "hold-variance",
+          reason: "PO rate/qty variance — hold ITC claim",
+          daysSinceIssue,
+          rule37Risk,
+        };
+      }
+      return {
+        invoice: inv,
+        itcAmount,
+        bucket: "eligible",
+        reason: "Valid GSTIN & 3-way matched — ready for GSTR-2B",
+        daysSinceIssue,
+        rule37Risk,
+      };
+    });
+
+  const totalItc = rows.reduce((s, r) => s + r.itcAmount, 0);
+  const eligibleItc = rows
+    .filter((r) => r.bucket === "eligible")
+    .reduce((s, r) => s + r.itcAmount, 0);
+  const blockedItc = rows
+    .filter((r) => r.bucket === "blocked-gstin")
+    .reduce((s, r) => s + r.itcAmount, 0);
+  const heldItc = rows
+    .filter((r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance")
+    .reduce((s, r) => s + r.itcAmount, 0);
+
+  return { rows, totalItc, eligibleItc, blockedItc, heldItc };
+}
+
+export interface TdsRow {
+  invoice: ApInvoice;
+  section: string;
+  ratePct: number;
+  tdsAmount: number;
+  netPayable: number;
+  note: string;
+}
+
+const TDS_RULES: Record<
+  ApCategory,
+  { section: string; ratePct: number; threshold: number; note: string }
+> = {
+  Rent: {
+    section: "194I(b)",
+    ratePct: 10,
+    threshold: 240000,
+    note: "Building/office lease above ₹2.4L p.a.",
+  },
+  "Professional Services": {
+    section: "194J",
+    ratePct: 10,
+    threshold: 30000,
+    note: "Audit, legal, advisory above ₹30k",
+  },
+  Logistics: {
+    section: "194C",
+    ratePct: 2,
+    threshold: 30000,
+    note: "Contractor freight (company payee)",
+  },
+  Software: {
+    section: "194J (tech)",
+    ratePct: 2,
+    threshold: 30000,
+    note: "Indicative 2% technical service preview",
+  },
+  "Raw Material": {
+    section: "N/A",
+    ratePct: 0,
+    threshold: 5000000,
+    note: "Goods purchase (194Q applies >₹50L)",
+  },
+  Utilities: {
+    section: "N/A",
+    ratePct: 0,
+    threshold: 0,
+    note: "Power/telecom typically exempt",
+  },
+};
+
+export function computeTdsRegister(invoices: ApInvoice[]) {
+  const rows: TdsRow[] = invoices
+    .filter((i) => i.status !== "Rejected")
+    .map((inv) => {
+      const rule = TDS_RULES[inv.category];
+      const applies = rule.ratePct > 0 && inv.taxableAmount >= rule.threshold;
+      const tdsAmount = applies
+        ? Math.round((inv.taxableAmount * rule.ratePct) / 100)
+        : 0;
+      return {
+        invoice: inv,
+        section: applies ? rule.section : "Exempt / Below cap",
+        ratePct: applies ? rule.ratePct : 0,
+        tdsAmount,
+        netPayable: inv.totalAmount - tdsAmount,
+        note: rule.note,
+      };
+    });
+
+  const totalTds = rows.reduce((s, r) => s + r.tdsAmount, 0);
+  const totalGross = rows.reduce((s, r) => s + r.invoice.totalAmount, 0);
+  const totalNet = rows.reduce((s, r) => s + r.netPayable, 0);
+  return { rows, totalTds, totalGross, totalNet };
+}
+
+export function buildTdsCsv(rows: TdsRow[]): string {
+  const headers = [
+    "Invoice No",
+    "Vendor",
+    "GSTIN",
+    "Category",
+    "Taxable (INR)",
+    "Total (INR)",
+    "TDS Section",
+    "TDS Rate %",
+    "TDS Amount (INR)",
+    "Net Payable (INR)",
+    "Note",
+  ];
+  const lines = rows.map((r) =>
+    [
+      r.invoice.invoiceNo,
+      r.invoice.vendor,
+      r.invoice.gstin,
+      r.invoice.category,
+      r.invoice.taxableAmount,
+      r.invoice.totalAmount,
+      r.section,
+      r.ratePct,
+      r.tdsAmount,
+      r.netPayable,
+      r.note,
+    ]
+      .map(csvEscape)
+      .join(",")
+  );
+  return [headers.join(","), ...lines].join("\n");
 }
 
 export function buildMisCsv(

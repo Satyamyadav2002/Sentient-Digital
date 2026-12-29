@@ -42,12 +42,12 @@ export function ApprovalCard({
           ? "before:bg-warning"
           : type === "AP"
           ? "before:bg-accent"
-          : "before:bg-cyan"
+          : "before:bg-amber-bright"
       )}
     >
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={type === "AP" ? "accent" : "cyan"}>{type}</Badge>
+          <Badge tone={type === "AP" ? "accent" : "amber"}>{type}</Badge>
           <Badge
             tone={
               level === "Finance Head"

@@ -22,12 +22,12 @@ export type ApprovalLevel = "Auto" | "Manager" | "Finance Head";
 export interface MatchLineItem {
   id: string;
   description: string;
-  poQty: number;
-  grnQty: number;
+  poQty: number | null;
+  grnQty: number | null;
   invQty: number;
-  poRate: number;
+  poRate: number | null;
   invRate: number;
-  status: "matched" | "mismatch";
+  status: "matched" | "mismatch" | "unverified";
   note?: string;
 }
 
@@ -71,10 +71,12 @@ export interface ApInvoice {
   totalAmount: number;
   gstRate: number;
   poNumber: string;
+  grnNumber?: string;
   poMatched: boolean;
   status: ApStatus;
   approvalLevel: ApprovalLevel;
-  confidence: number;
+  source?: "manual" | "ai-capture";
+  confidence: number | null;
   scheduledDate?: string;
   paidDate?: string;
   rejectReason?: string;
@@ -89,7 +91,7 @@ export interface ApInvoice {
     taxableAmount: number;
     dueDate: number;
     poNumber: number;
-  };
+  } | null;
 }
 
 export interface ArInvoice {
