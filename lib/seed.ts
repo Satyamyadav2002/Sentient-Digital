@@ -1,9 +1,11 @@
 import {
+  AccrualEntry,
   ActivityEvent,
   ApInvoice,
   ArInvoice,
   BankLine,
   BookEntry,
+  BudgetLine,
   ComplianceFiling,
   ExpenseClaim,
   FinanceSettings,
@@ -14,6 +16,8 @@ import {
   PaymentRun,
   PurchaseOrder,
   ReconMatch,
+  RiskFlag,
+  WhatsAppMessage,
 } from "./types";
 import {
   calculateGst,
@@ -1410,6 +1414,97 @@ export function createSeedActivities(): ActivityEvent[] {
   ];
 }
 
+export function createSeedRiskFlags(): RiskFlag[] {
+  return [
+    {
+      id: "rf-bank-1",
+      type: "bank-change",
+      severity: "high",
+      title: "Vendor bank details changed before payout",
+      detail: "Kaveri Precision Components updated beneficiary IFSC (HDFC → ICICI) 18h before approval on KAV-RM-778.",
+      entityHref: "/invoices/ap-104",
+      status: "Open",
+      createdAt: "2026-12-26T15:00:00+05:30",
+    },
+    {
+      id: "rf-round-1",
+      type: "round-amount",
+      severity: "medium",
+      title: "Round-figure advisory invoice flagged",
+      detail: "Narayanan & Co. bill NDV-AUD-2026-44 is an exact round ₹75,000 taxable (verify engagement letter milestone).",
+      entityHref: "/invoices/ap-107",
+      status: "Open",
+      createdAt: "2026-12-25T11:20:00+05:30",
+    },
+    {
+      id: "rf-dup-exp-1",
+      type: "duplicate-receipt",
+      severity: "medium",
+      title: "Missing receipt + policy cap breach",
+      detail: "Siddharth Kulkarni's Meals claim (₹4,200) has no receipt and exceeds ₹3,500 limit — possible duplicate split.",
+      entityHref: "/expenses",
+      status: "Open",
+      createdAt: "2026-12-24T09:10:00+05:30",
+    },
+  ];
+}
+
+export function createSeedAccruals(): AccrualEntry[] {
+  return [
+    {
+      id: "acc-1",
+      vendor: "Amazon Web Services India",
+      category: "Software",
+      description: "Estimated Dec 20–31 variable egress & Lambda usage",
+      amount: 28500,
+      period: "Dec 2026",
+      status: "Proposed",
+    },
+    {
+      id: "acc-2",
+      vendor: "Narayanan & Co. Chartered Accountants",
+      category: "Professional Services",
+      description: "Unbilled Q3 statutory audit hours accrued",
+      amount: 42000,
+      period: "Dec 2026",
+      status: "Proposed",
+    },
+    {
+      id: "acc-3",
+      vendor: "BESCOM / Office Utilities",
+      category: "Utilities",
+      description: "Dec electricity accrual (meter reading pending)",
+      amount: 19400,
+      period: "Dec 2026",
+      status: "Approved",
+    },
+  ];
+}
+
+export function createSeedBudgets(): BudgetLine[] {
+  return [
+    { category: "Rent", budgetAmount: 330000 },
+    { category: "Software", budgetAmount: 290000 },
+    { category: "Logistics", budgetAmount: 50000 },
+    { category: "Raw Material", budgetAmount: 240000 },
+    { category: "Utilities", budgetAmount: 35000 },
+    { category: "Professional Services", budgetAmount: 80000 },
+    { category: "Travel", budgetAmount: 30000 },
+    { category: "Client Entertainment", budgetAmount: 12000 },
+  ];
+}
+
+export function createSeedWhatsappMessages(): WhatsAppMessage[] {
+  return [
+    {
+      id: "wa-1",
+      role: "bot",
+      timestamp: "2026-12-26T20:00:00+05:30",
+      text: "Namaste! Main Sentient WhatsApp Finance Desk hoon. Try commands jaise:\n• \"invoice banao Sharma Traders 50000\"\n• \"expense add 2400 Travel Ananya\"\n• \"receivables kitna hai\"\n• \"cash kya hai\"",
+    },
+  ];
+}
+
 export function createInitialSeedState(): FinanceStateData {
   return {
     apInvoices: createSeedApInvoices(),
@@ -1424,6 +1519,12 @@ export function createInitialSeedState(): FinanceStateData {
     complianceFilings: createSeedComplianceFilings(),
     itcMismatches: createSeedItcMismatches(),
     readAlertIds: [],
+    riskFlags: createSeedRiskFlags(),
+    accruals: createSeedAccruals(),
+    closeTaskOverrides: {},
+    pausedCollectionCustomers: [],
+    budgets: createSeedBudgets(),
+    whatsappMessages: createSeedWhatsappMessages(),
     misSeries: createSeedMisSeries(),
     activities: createSeedActivities(),
     settings: { ...DEFAULT_SETTINGS },

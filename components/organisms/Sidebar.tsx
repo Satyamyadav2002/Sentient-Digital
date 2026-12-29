@@ -19,11 +19,14 @@ import {
   History,
   Settings,
   ArrowUpRight,
+  ShieldAlert,
+  CalendarCheck,
+  MessageCircle,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useFinanceStore } from "@/lib/store";
-import { computeGstr2bStatus } from "@/lib/finance";
+import { computeGstr2bStatus, detectDynamicRiskFlags } from "@/lib/finance";
 
 const NAV_GROUPS = [
   {
@@ -125,6 +128,30 @@ const NAV_GROUPS = [
         badge: "bg-amber-bright text-white",
       },
       {
+        href: "/risk",
+        label: "Risk Watch",
+        icon: ShieldAlert,
+        chip: "bg-danger-soft text-danger-dark border-danger-border/75",
+        activePill: "from-danger-soft via-clay-soft/45 to-surface border-danger-border",
+        badge: "bg-danger text-white",
+      },
+      {
+        href: "/close",
+        label: "Close Checklist",
+        icon: CalendarCheck,
+        chip: "bg-accent-soft text-accent border-accent-border/75",
+        activePill: "from-accent-soft via-forest-soft/50 to-surface border-accent-border",
+        badge: "bg-accent text-white",
+      },
+      {
+        href: "/whatsapp",
+        label: "WhatsApp Desk",
+        icon: MessageCircle,
+        chip: "bg-success-soft text-success-dark border-success-border/75",
+        activePill: "from-success-soft via-teal-soft/50 to-surface border-success-border",
+        badge: "bg-success text-white",
+      },
+      {
         href: "/reports",
         label: "Reports & MIS",
         icon: BarChart3,
@@ -204,6 +231,10 @@ export function Sidebar({
   const complianceFlagCount = computeGstr2bStatus(apInvoices).rows.filter(
     (r) => r.bucket !== "eligible"
   ).length;
+  const riskFlags = useFinanceStore((s) => s.riskFlags);
+  const openRiskCount = detectDynamicRiskFlags(apInvoices, expenses, riskFlags).filter(
+    (f) => f.status === "Open"
+  ).length;
 
   const badgeCount: Record<string, number> = {
     "/approvals": pendingAp + pendingExp + pendingRuns,
@@ -212,6 +243,7 @@ export function Sidebar({
     "/expenses": pendingExp,
     "/reconciliation": openRecon,
     "/compliance": complianceFlagCount,
+    "/risk": openRiskCount,
   };
 
   const navContent = (

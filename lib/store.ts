@@ -3,10 +3,12 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import {
+  AccrualEntry,
   ActivityEvent,
   ApCategory,
   ApInvoice,
   ArInvoice,
+  BudgetLine,
   ExpenseCategory,
   ExpenseClaim,
   FinanceSettings,
@@ -19,12 +21,15 @@ import {
   PoStatus,
   PurchaseOrder,
   ToastMessage,
+  WhatsAppMessage,
 } from "./types";
 import { createInitialSeedState } from "./seed";
 import {
   calculateGst,
   DEMO_TODAY,
   EXPENSE_POLICY_LIMITS,
+  generateMockEwayBill,
+  generateMockIrn,
   getApprovalLevel,
   runAutoMatchSimulation,
   runInvoiceValidation,
@@ -157,6 +162,22 @@ export interface FinanceStore extends FinanceStateData {
   // Alerts
   markAlertRead: (id: string) => void;
   markAllAlertsRead: (ids: string[]) => void;
+
+  // V3 actions
+  setRiskFlagStatus: (
+    id: string,
+    status: "Confirmed Risk" | "Dismissed",
+    meta?: { title: string; detail: string; entityHref: string; type: "duplicate-invoice" | "bank-change" | "round-amount" | "duplicate-receipt" | "unusual-vendor"; severity: "high" | "medium" }
+  ) => void;
+  proposeAccrual: (input: { vendor: string; category: ApCategory; description: string; amount: number }) => AccrualEntry;
+  setAccrualStatus: (id: string, status: "Approved" | "Rejected") => void;
+  toggleCloseTask: (taskId: string) => void;
+  generateEInvoice: (arId: string) => void;
+  generateEwayBill: (arId: string, transporter: string, vehicleNo: string, distanceKm: number) => void;
+  setPromiseToPay: (arId: string, date: string, note: string) => void;
+  togglePauseCollections: (customerName: string) => void;
+  updateBudget: (category: string, budgetAmount: number) => void;
+  addWhatsappMessage: (msg: Omit<WhatsAppMessage, "id" | "timestamp">) => void;
 }
 
 const seed = createInitialSeedState();
@@ -1659,6 +1680,303 @@ export const useFinanceStore = create<FinanceStore>()(
         set((s) => ({
           readAlertIds: Array.from(new Set([...s.readAlertIds, ...ids])),
         })),
+
+      setRiskFlagStatus: (id, status, meta) => {
+        set((s) => {
+          const exists = s.riskFlags.some((f) => f.id === id);
+          const nextFlags = exists
+            ? s.riskFlags.map((f) => (f.id === id ? { ...f, status } : f))
+            : meta
+            ? [
+                {
+                  id,
+                  ...meta,
+                  status,
+                  createdAt: nowIso(),
+                },
+                ...s.riskFlags,
+              ]
+            : s.riskFlags;
+          return {
+            riskFlags: nextFlags,
+            activities: [
+              {
+                id: uid("act"),
+                timestamp: nowIso(),
+                actor: "Risk Watch",
+                title: `Anomaly ${status === "Confirmed Risk" ? "confirmed" : "dismissed"}`,
+                description: meta?.title || id,
+                module: "Risk",
+                tone: status === "Confirmed Risk" ? "danger" : "neutral",
+                href: "/risk",
+              },
+              ...s.activities.slice(0, 199),
+            ],
+            lastUpdated: nowIso(),
+          };
+        });
+        get().pushToast({
+          title: status === "Confirmed Risk" ? "Confirmed as risk" : "Flag dismissed",
+          tone: status === "Confirmed Risk" ? "warning" : "info",
+        });
+      },
+
+      proposeAccrual: (input) => {
+        const entry: AccrualEntry = {
+          id: uid("acc"),
+          vendor: input.vendor.trim(),
+          category: input.category,
+          description: input.description.trim(),
+          amount: Math.round(input.amount),
+          period: "Dec 2026",
+          status: "Proposed",
+        };
+        set((s) => ({
+          accruals: [entry, ...s.accruals],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Close Agent",
+              title: `Accrual proposed — ${entry.vendor}`,
+              description: `${formatINR(entry.amount)} · ${entry.category}`,
+              module: "Close",
+              tone: "accent",
+              href: "/close",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Accrual proposed",
+          description: `${entry.vendor} · ${formatINR(entry.amount)}`,
+          tone: "info",
+        });
+        return entry;
+      },
+
+      setAccrualStatus: (id, status) => {
+        const entry = get().accruals.find((a) => a.id === id);
+        if (!entry) return;
+        set((s) => ({
+          accruals: s.accruals.map((a) => (a.id === id ? { ...a, status } : a)),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Controller",
+              title: `Accrual ${status.toLowerCase()} — ${entry.vendor}`,
+              description: `${formatINR(entry.amount)} (${entry.period})`,
+              module: "Close",
+              tone: status === "Approved" ? "success" : "warning",
+              href: "/close",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `Accrual ${status}`,
+          description: `${entry.vendor} · ${formatINR(entry.amount)}`,
+          tone: status === "Approved" ? "success" : "warning",
+        });
+      },
+
+      toggleCloseTask: (taskId) =>
+        set((s) => ({
+          closeTaskOverrides: {
+            ...s.closeTaskOverrides,
+            [taskId]: !s.closeTaskOverrides[taskId],
+          },
+          lastUpdated: nowIso(),
+        })),
+
+      generateEInvoice: (arId) => {
+        const inv = get().arInvoices.find((i) => i.id === arId);
+        if (!inv) return;
+        const { irn, ackNo, date } = generateMockIrn(inv.invoiceNo, inv.gstin);
+        set((s) => ({
+          arInvoices: s.arInvoices.map((i) =>
+            i.id === arId
+              ? {
+                  ...i,
+                  eInvoiceIrn: irn,
+                  eInvoiceAckNo: ackNo,
+                  eInvoiceDate: date,
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "IRP Simulator",
+                      action: `E-Invoice IRN generated (Ack ${ackNo})`,
+                      tone: "success",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "IRP Simulator",
+              title: `E-Invoice IRN created — ${inv.invoiceNo}`,
+              description: `${inv.customer} · Ack ${ackNo}`,
+              module: "AR",
+              tone: "success",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "E-Invoice IRN & QR generated",
+          description: `${inv.invoiceNo} · Ack ${ackNo} (simulated)`,
+          tone: "success",
+        });
+      },
+
+      generateEwayBill: (arId, transporter, vehicleNo, distanceKm) => {
+        const inv = get().arInvoices.find((i) => i.id === arId);
+        if (!inv) return;
+        const { number, validUntil } = generateMockEwayBill(inv.invoiceNo, distanceKm);
+        set((s) => ({
+          arInvoices: s.arInvoices.map((i) =>
+            i.id === arId
+              ? {
+                  ...i,
+                  ewayBill: {
+                    number,
+                    transporter: transporter.trim() || "BlueDart Express",
+                    vehicleNo: vehicleNo.trim().toUpperCase() || "KA01AB1234",
+                    distanceKm,
+                    validUntil,
+                  },
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Dispatch Desk",
+              title: `E-Way Bill drafted — ${inv.invoiceNo}`,
+              description: `EWB ${number} · Valid till ${formatShortDate(validUntil)}`,
+              module: "AR",
+              tone: "accent",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `E-Way Bill ${number} created`,
+          description: `Valid till ${formatShortDate(validUntil)} (simulated)`,
+          tone: "success",
+        });
+      },
+
+      setPromiseToPay: (arId, date, note) => {
+        const inv = get().arInvoices.find((i) => i.id === arId);
+        if (!inv) return;
+        set((s) => ({
+          arInvoices: s.arInvoices.map((i) =>
+            i.id === arId
+              ? {
+                  ...i,
+                  promiseToPayDate: date,
+                  promiseToPayNote: note.trim() || undefined,
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Collections Agent",
+                      action: `Promise-to-pay logged for ${formatShortDate(date)}`,
+                      detail: note.trim() || undefined,
+                      tone: "accent",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Collections Agent",
+              title: `Promise-to-pay — ${inv.customer}`,
+              description: `${inv.invoiceNo} promised on ${formatShortDate(date)}`,
+              module: "AR",
+              tone: "accent",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Promise-to-pay saved",
+          description: `${inv.customer} · ${formatShortDate(date)}`,
+          tone: "success",
+        });
+      },
+
+      togglePauseCollections: (customerName) => {
+        const currentlyPaused = get().pausedCollectionCustomers.includes(customerName);
+        set((s) => ({
+          pausedCollectionCustomers: currentlyPaused
+            ? s.pausedCollectionCustomers.filter((c) => c !== customerName)
+            : [...s.pausedCollectionCustomers, customerName],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Collections Agent",
+              title: `Auto-reminders ${currentlyPaused ? "resumed" : "paused"} — ${customerName}`,
+              description: "Day 1 → Day 7 → Day 15 sequence updated",
+              module: "AR",
+              tone: "accent",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: currentlyPaused ? "Reminders resumed" : "Reminders paused",
+          description: customerName,
+          tone: "info",
+        });
+      },
+
+      updateBudget: (category, budgetAmount) => {
+        set((s) => ({
+          budgets: s.budgets.map((b) =>
+            b.category === category
+              ? { ...b, budgetAmount: Math.max(0, Math.round(budgetAmount)) }
+              : b
+          ),
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Budget updated",
+          description: `${category} set to ${formatINR(budgetAmount)}`,
+          tone: "success",
+        });
+      },
+
+      addWhatsappMessage: (msg) =>
+        set((s) => ({
+          whatsappMessages: [
+            ...s.whatsappMessages.slice(-40),
+            { ...msg, id: uid("wa"), timestamp: nowIso() },
+          ],
+        })),
     }),
     {
       name: STORAGE_KEY,
@@ -1684,6 +2002,12 @@ export const useFinanceStore = create<FinanceStore>()(
         complianceFilings: state.complianceFilings,
         itcMismatches: state.itcMismatches,
         readAlertIds: state.readAlertIds,
+        riskFlags: state.riskFlags,
+        accruals: state.accruals,
+        closeTaskOverrides: state.closeTaskOverrides,
+        pausedCollectionCustomers: state.pausedCollectionCustomers,
+        budgets: state.budgets,
+        whatsappMessages: state.whatsappMessages,
         misSeries: state.misSeries,
         activities: state.activities.slice(0, 200),
         settings: state.settings,
@@ -1700,6 +2024,12 @@ export const useFinanceStore = create<FinanceStore>()(
           complianceFilings: p.complianceFilings ?? currentState.complianceFilings,
           itcMismatches: p.itcMismatches ?? currentState.itcMismatches,
           readAlertIds: p.readAlertIds ?? currentState.readAlertIds,
+          riskFlags: p.riskFlags ?? currentState.riskFlags,
+          accruals: p.accruals ?? currentState.accruals,
+          closeTaskOverrides: p.closeTaskOverrides ?? currentState.closeTaskOverrides,
+          pausedCollectionCustomers: p.pausedCollectionCustomers ?? currentState.pausedCollectionCustomers,
+          budgets: p.budgets ?? currentState.budgets,
+          whatsappMessages: p.whatsappMessages ?? currentState.whatsappMessages,
           settings: {
             ...currentState.settings,
             ...(p.settings ?? {}),

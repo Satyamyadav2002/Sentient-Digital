@@ -14,6 +14,7 @@ import { useFinanceStore } from "@/lib/store";
 import {
   buildTallyXml,
   buildTdsCsv,
+  computeGstr2bSideBySide,
   computeGstr2bStatus,
   computeTdsRegister,
 } from "@/lib/finance";
@@ -22,9 +23,10 @@ import { Button } from "@/components/atoms/Button";
 import { Badge } from "@/components/atoms/Badge";
 import { Amount } from "@/components/atoms/Amount";
 import { Chip } from "@/components/atoms/Chip";
+import { CsvImportTab } from "@/components/organisms/CsvImportTab";
 import { cn } from "@/lib/cn";
 
-type ComplianceTab = "gstr2b" | "tds" | "tally";
+type ComplianceTab = "gstr2b" | "sidebyside" | "tds" | "tally" | "import";
 
 export function ComplianceHub() {
   const apInvoices = useFinanceStore((s) => s.apInvoices);
@@ -35,6 +37,7 @@ export function ComplianceHub() {
   const [itcFilter, setItcFilter] = useState<string>("all");
 
   const gstr2b = useMemo(() => computeGstr2bStatus(apInvoices), [apInvoices]);
+  const sideBySide = useMemo(() => computeGstr2bSideBySide(apInvoices), [apInvoices]);
   const tds = useMemo(() => computeTdsRegister(apInvoices), [apInvoices]);
   const xmlPreview = useMemo(
     () => buildTallyXml(apInvoices, companyName),
@@ -126,8 +129,14 @@ export function ComplianceHub() {
           <Chip active={tab === "gstr2b"} onClick={() => setTab("gstr2b")}>
             GSTR-2B ITC Match
           </Chip>
+          <Chip active={tab === "sidebyside"} onClick={() => setTab("sidebyside")}>
+            2B Side-by-Side (17(5) / Rule 37)
+          </Chip>
           <Chip active={tab === "tds"} onClick={() => setTab("tds")}>
             TDS Register (194C/I/J)
+          </Chip>
+          <Chip active={tab === "import"} onClick={() => setTab("import")}>
+            Import CSV Bills
           </Chip>
           <Chip active={tab === "tally"} onClick={() => setTab("tally")}>
             TallyPrime XML Export
@@ -359,6 +368,76 @@ export function ComplianceHub() {
           </div>
         </div>
       )}
+
+      {/* Tab: Side-by-Side Purchase Register vs GSTR-2B */}
+      {tab === "sidebyside" && (
+        <div className="overflow-hidden rounded-card border border-hairline bg-surface">
+          <div className="border-b border-hairline bg-canvas px-5 py-3">
+            <h2 className="text-sm font-semibold text-ink">
+              Purchase Register vs GSTR-2B (with Sec 17(5) &amp; Rule 37 180-day countdown)
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-hairline bg-canvas/50 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+                  <th className="px-4 py-3">Purchase Register (Books)</th>
+                  <th className="px-4 py-3 text-right">Book ITC</th>
+                  <th className="px-4 py-3">GSTR-2B Match Tag</th>
+                  <th className="px-4 py-3 text-center">Rule 37 (180d)</th>
+                  <th className="px-4 py-3">Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline/70">
+                {sideBySide.map((r) => (
+                  <tr key={r.invoice.id} className="hover:bg-surface-hover">
+                    <td className="px-4 py-3">
+                      <Link href={`/invoices/${r.invoice.id}`} className="font-semibold text-ink hover:text-accent">
+                        {r.invoice.vendor}
+                      </Link>
+                      <p className="text-muted tabular-nums">
+                        {r.invoice.invoiceNo} · {r.invoice.gstin || "No GSTIN"}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Amount value={r.itcAmount} className="font-semibold text-ink" />
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge
+                        tone={
+                          r.status2b === "Matched"
+                            ? "success"
+                            : r.status2b === "Blocked u/s 17(5)"
+                            ? "danger"
+                            : r.status2b === "Missing in 2B"
+                            ? "clay"
+                            : "warning"
+                        }
+                        dot
+                      >
+                        {r.status2b}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-center tabular-nums">
+                      {r.rule37DaysLeft === null ? (
+                        <span className="text-success-dark font-medium">Paid</span>
+                      ) : (
+                        <span className={r.rule37DaysLeft <= 30 ? "font-semibold text-danger-dark" : "text-muted"}>
+                          {r.rule37DaysLeft}d left
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-muted">{r.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Tab: CSV Import Simulation */}
+      {tab === "import" && <CsvImportTab />}
 
       {/* Tab 3: TallyPrime XML Export */}
       {tab === "tally" && (

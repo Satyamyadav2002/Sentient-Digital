@@ -6,6 +6,7 @@ import {
   ArInvoice,
   BankLine,
   BookEntry,
+  BudgetLine,
   ComplianceFiling,
   ExpenseCategory,
   ExpenseClaim,
@@ -17,6 +18,7 @@ import {
   PaymentRun,
   PurchaseOrder,
   ReconMatch,
+  RiskFlag,
   ValidationCheck,
 } from "./types";
 import { csvEscape, formatINR, formatShortDate } from "./format";
@@ -1571,6 +1573,379 @@ export function buildActivityCsv(activities: ActivityEvent[]): string {
       .join(",")
   );
   return [headers.join(","), ...rows].join("\n");
+}
+
+/* ---------- V3: Anomaly / Fraud Auto-Detection ---------- */
+
+export function detectDynamicRiskFlags(
+  apInvoices: ApInvoice[],
+  expenses: ExpenseClaim[],
+  existingFlags: RiskFlag[]
+): RiskFlag[] {
+  const existingIds = new Set(existingFlags.map((f) => f.id));
+  const derived: RiskFlag[] = [];
+
+  // Duplicate invoice check (same vendor + taxable amount + issueDate)
+  const seen = new Map<string, ApInvoice>();
+  for (const inv of apInvoices) {
+    const key = `${inv.vendor.trim().toLowerCase()}|${Math.round(inv.taxableAmount)}|${inv.issueDate}`;
+    const prev = seen.get(key);
+    if (prev) {
+      const id = `rf-dup-${prev.id}-${inv.id}`;
+      if (!existingIds.has(id)) {
+        derived.push({
+          id,
+          type: "duplicate-invoice",
+          severity: "high",
+          title: `Possible duplicate bill — ${inv.vendor}`,
+          detail: `${inv.invoiceNo} matches ${prev.invoiceNo} (same vendor, ${formatINR(inv.taxableAmount)} taxable, ${inv.issueDate}).`,
+          entityHref: `/invoices/${inv.id}`,
+          status: "Open",
+          createdAt: DEMO_NOW_ISO,
+        });
+      }
+    } else {
+      seen.set(key, inv);
+    }
+  }
+
+  // Flag missing-GSTIN large bills (> ₹25,000)
+  for (const inv of apInvoices) {
+    if (!inv.gstin.trim() && inv.totalAmount >= 25000) {
+      const id = `rf-nogstin-${inv.id}`;
+      if (!existingIds.has(id)) {
+        derived.push({
+          id,
+          type: "unusual-vendor",
+          severity: "medium",
+          title: `Unverified vendor (no GSTIN) — ${inv.vendor}`,
+          detail: `${inv.invoiceNo} (${formatINR(inv.totalAmount)}) submitted without GSTIN; ITC blocked until verified.`,
+          entityHref: `/invoices/${inv.id}`,
+          status: "Open",
+          createdAt: inv.submittedAt || DEMO_NOW_ISO,
+        });
+      }
+    }
+  }
+
+  // Flag duplicate expense receipts (same employee + amount)
+  const expSeen = new Map<string, ExpenseClaim>();
+  for (const exp of expenses) {
+    const key = `${exp.employee.trim().toLowerCase()}|${Math.round(exp.amount)}`;
+    const prev = expSeen.get(key);
+    if (prev && prev.id !== exp.id) {
+      const id = `rf-expdup-${prev.id}-${exp.id}`;
+      if (!existingIds.has(id)) {
+        derived.push({
+          id,
+          type: "duplicate-receipt",
+          severity: "medium",
+          title: `Potential duplicate expense — ${exp.employee}`,
+          detail: `Two claims for ${formatINR(exp.amount)} (${prev.category} & ${exp.category}).`,
+          entityHref: "/expenses",
+          status: "Open",
+          createdAt: exp.submittedAt || DEMO_NOW_ISO,
+        });
+      }
+    } else {
+      expSeen.set(key, exp);
+    }
+  }
+
+  return [...derived, ...existingFlags];
+}
+
+/* ---------- V3: Customer Payment Behaviour Score ---------- */
+
+export function computeCustomerScore(invoices: ArInvoice[]): {
+  score: number;
+  label: "Reliable" | "Watch" | "High Risk";
+  tone: "success" | "warning" | "danger";
+} {
+  if (invoices.length === 0) return { score: 85, label: "Reliable", tone: "success" };
+  let score = 95;
+  const maxOverdue = Math.max(
+    0,
+    ...invoices.filter((i) => i.status !== "Paid").map((i) => i.daysOverdue)
+  );
+  if (maxOverdue > 60) score -= 45;
+  else if (maxOverdue > 30) score -= 28;
+  else if (maxOverdue > 10) score -= 14;
+  else if (maxOverdue > 0) score -= 6;
+
+  const partialCount = invoices.filter((i) => i.status === "Partially Paid").length;
+  score -= partialCount * 5;
+  const paidCount = invoices.filter((i) => i.status === "Paid").length;
+  score += Math.min(8, paidCount * 4);
+
+  const clamped = Math.max(15, Math.min(99, score));
+  if (clamped >= 78) return { score: clamped, label: "Reliable", tone: "success" };
+  if (clamped >= 55) return { score: clamped, label: "Watch", tone: "warning" };
+  return { score: clamped, label: "High Risk", tone: "danger" };
+}
+
+/* ---------- V3: Deterministic Mock IRN & E-Way Bill Helpers ---------- */
+
+export function generateMockIrn(invoiceNo: string, gstin: string): {
+  irn: string;
+  ackNo: string;
+  date: string;
+} {
+  const seed = `${invoiceNo}|${gstin}|SD2026`;
+  let hash = "";
+  let acc = 2166136261;
+  for (let round = 0; round < 8; round++) {
+    for (let i = 0; i < seed.length; i++) {
+      acc ^= seed.charCodeAt(i) + round * 17;
+      acc = Math.imul(acc, 16777619) >>> 0;
+    }
+    hash += acc.toString(16).padStart(8, "0");
+  }
+  const ackNo = `1126${String(Math.abs(acc) % 10000000000).padStart(10, "0")}`;
+  return { irn: hash.slice(0, 64), ackNo, date: DEMO_TODAY };
+}
+
+export function generateMockEwayBill(
+  invoiceNo: string,
+  distanceKm: number
+): { number: string; validUntil: string } {
+  let num = 0;
+  for (let i = 0; i < invoiceNo.length; i++) {
+    num = (num * 31 + invoiceNo.charCodeAt(i)) % 9000000000;
+  }
+  const days = Math.max(1, Math.ceil((distanceKm || 100) / 200));
+  const validMs = new Date(`${DEMO_TODAY}T23:59:00+05:30`).getTime() + days * 86400000;
+  return {
+    number: `281${String(100000000 + (num % 899999999))}`,
+    validUntil: new Date(validMs).toISOString().slice(0, 10),
+  };
+}
+
+/* ---------- V3: Side-by-side GSTR-2B ITC View (incl. Sec 17(5) & Rule 37) ---------- */
+
+export type Gstr2bLineStatus = "Matched" | "Missing in 2B" | "Blocked u/s 17(5)" | "Variance";
+
+export interface Gstr2bSideBySideRow {
+  invoice: ApInvoice;
+  itcAmount: number;
+  status2b: Gstr2bLineStatus;
+  daysUnpaid: number;
+  rule37DaysLeft: number | null;
+  detail: string;
+}
+
+export function computeGstr2bSideBySide(invoices: ApInvoice[]): Gstr2bSideBySideRow[] {
+  return invoices
+    .filter((i) => i.status !== "Rejected")
+    .map((inv) => {
+      const itcAmount = inv.cgst + inv.sgst + inv.igst;
+      const daysUnpaid =
+        inv.status === "Paid"
+          ? 0
+          : inv.issueDate
+          ? Math.max(0, daysBetween(inv.issueDate, DEMO_TODAY))
+          : 0;
+      const rule37DaysLeft =
+        inv.status === "Paid" ? null : Math.max(0, 180 - daysUnpaid);
+
+      if (!inv.gstin.trim() || !validateGstin(inv.gstin)) {
+        return {
+          invoice: inv,
+          itcAmount,
+          status2b: "Missing in 2B",
+          daysUnpaid,
+          rule37DaysLeft,
+          detail: "GSTIN missing/invalid — supplier invoice not matched in 2B",
+        };
+      }
+      if (inv.category === "Utilities" && inv.taxableAmount < 10000) {
+        return {
+          invoice: inv,
+          itcAmount,
+          status2b: "Blocked u/s 17(5)",
+          daysUnpaid,
+          rule37DaysLeft,
+          detail: "Demo rule: non-business/mixed telecom flagged for 17(5) review",
+        };
+      }
+      const poMeta = getPoMatchMeta(inv);
+      if (poMeta.status === "variance") {
+        return {
+          invoice: inv,
+          itcAmount,
+          status2b: "Variance",
+          daysUnpaid,
+          rule37DaysLeft,
+          detail: "Taxable value differs from PO/GRN rate card",
+        };
+      }
+      if (inv.invoiceNo === "FSH-CRM-118") {
+        return {
+          invoice: inv,
+          itcAmount,
+          status2b: "Missing in 2B",
+          daysUnpaid,
+          rule37DaysLeft,
+          detail: "Awaiting supplier GSTR-1 upload for Dec 2026",
+        };
+      }
+      return {
+        invoice: inv,
+        itcAmount,
+        status2b: "Matched",
+        daysUnpaid,
+        rule37DaysLeft,
+        detail: "Matched with GSTR-2B portal line",
+      };
+    });
+}
+
+/* ---------- V3: Budget vs Actual + Hinglish Commentary ---------- */
+
+export interface BudgetVarianceRow {
+  category: string;
+  budget: number;
+  actual: number;
+  variance: number;
+  variancePct: number;
+  commentary: string;
+}
+
+export function computeBudgetVariance(
+  budgets: BudgetLine[],
+  apInvoices: ApInvoice[],
+  expenses: ExpenseClaim[]
+): BudgetVarianceRow[] {
+  const actuals: Record<string, { total: number; count: number; topVendor: string; topAmt: number }> = {};
+
+  for (const inv of apInvoices) {
+    if (inv.status === "Rejected") continue;
+    const prev = actuals[inv.category] ?? { total: 0, count: 0, topVendor: "", topAmt: 0 };
+    actuals[inv.category] = {
+      total: prev.total + inv.totalAmount,
+      count: prev.count + 1,
+      topVendor: inv.totalAmount >= prev.topAmt ? inv.vendor : prev.topVendor,
+      topAmt: Math.max(prev.topAmt, inv.totalAmount),
+    };
+  }
+  for (const exp of expenses) {
+    if (exp.status === "Rejected") continue;
+    const prev = actuals[exp.category] ?? { total: 0, count: 0, topVendor: "", topAmt: 0 };
+    actuals[exp.category] = {
+      total: prev.total + exp.amount,
+      count: prev.count + 1,
+      topVendor: exp.amount >= prev.topAmt ? exp.employee : prev.topVendor,
+      topAmt: Math.max(prev.topAmt, exp.amount),
+    };
+  }
+
+  return budgets.map((b) => {
+    const entry = actuals[b.category] ?? { total: 0, count: 0, topVendor: "", topAmt: 0 };
+    const variance = entry.total - b.budgetAmount;
+    const variancePct = b.budgetAmount > 0 ? Math.round((variance / b.budgetAmount) * 100) : 0;
+
+    let commentary = `${b.category} budget ke andar hai (${Math.abs(variancePct)}% bacha).`;
+    if (variance > 0) {
+      commentary = `${b.category} kharcha budget se ${variancePct}% zyada (+${formatINR(variance)}), wajah: ${entry.count} bill${entry.count === 1 ? "" : "s"}${entry.topVendor ? ` (bada: ${entry.topVendor})` : ""}.`;
+    } else if (entry.total === 0) {
+      commentary = `${b.category} mein abhi koi kharcha book nahi hua hai.`;
+    }
+    return {
+      category: b.category,
+      budget: b.budgetAmount,
+      actual: entry.total,
+      variance,
+      variancePct,
+      commentary,
+    };
+  });
+}
+
+/* ---------- V3: Sample CSV Import Parser ---------- */
+
+export const SAMPLE_IMPORT_CSV = `vendor,invoiceNo,gstin,category,taxableAmount,gstRate,dueDate,poNumber,grnNumber,description
+Vertex Cloud Systems,VCS-26-881,27AABCV1234K1Z5,Software,54000,18,2027-01-20,,,Monthly analytics hosting (no PO)
+Apex Freight Movers,AFM-26-304,29AAACA8821M1Z2,Logistics,28000,18,2027-01-18,PO-26-412,GRN-884,Express corridor dispatch`;
+
+export interface ParsedCsvBill {
+  vendor: string;
+  invoiceNo: string;
+  gstin: string;
+  category: ApCategory;
+  taxableAmount: number;
+  gstRate: number;
+  dueDate: string;
+  poNumber: string;
+  grnNumber: string;
+  description: string;
+  valid: boolean;
+  issue?: string;
+}
+
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+export function parseImportCsv(raw: string): ParsedCsvBill[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const header = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const col = (name: string) => header.indexOf(name.toLowerCase());
+
+  return lines.slice(1).map((line) => {
+    const cells = splitCsvLine(line);
+    const get = (name: string) => {
+      const idx = col(name);
+      return idx >= 0 ? (cells[idx] ?? "").trim() : "";
+    };
+    const vendor = get("vendor");
+    const invoiceNo = get("invoiceno") || get("invoice no");
+    const rawCat = get("category");
+    const category: ApCategory = AP_CATEGORIES.includes(rawCat as ApCategory)
+      ? (rawCat as ApCategory)
+      : "Professional Services";
+    const taxableAmount = Number(get("taxableamount") || get("amount") || 0);
+    const gstRate = Number(get("gstrate") || 18);
+    const valid = Boolean(vendor && invoiceNo && Number.isFinite(taxableAmount) && taxableAmount > 0);
+    return {
+      vendor,
+      invoiceNo,
+      gstin: get("gstin").toUpperCase(),
+      category,
+      taxableAmount,
+      gstRate: [0, 5, 12, 18, 28].includes(gstRate) ? gstRate : 18,
+      dueDate: get("duedate"),
+      poNumber: get("ponumber"),
+      grnNumber: get("grnnumber"),
+      description: get("description"),
+      valid,
+      issue: valid ? undefined : "Requires vendor, invoiceNo & positive taxableAmount",
+    };
+  });
 }
 
 export function buildMisCsv(

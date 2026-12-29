@@ -20,6 +20,7 @@ import { useFinanceStore } from "@/lib/store";
 import {
   buildComplianceCsv,
   buildMisCsv,
+  computeBudgetVariance,
   computeMisSummary,
   computeTdsRegister,
   MisPeriod,
@@ -34,7 +35,7 @@ import { Skeleton } from "@/components/atoms/Skeleton";
 import { ChartCard } from "@/components/molecules/ChartCard";
 import { CashflowForecast } from "@/components/organisms/CashflowForecast";
 
-type ReportTab = "overview" | "forecast" | "compliance";
+type ReportTab = "overview" | "forecast" | "budgets" | "compliance";
 
 export function MisReport() {
   const searchParams = useSearchParams();
@@ -56,6 +57,8 @@ export function MisReport() {
   const paymentRuns = useFinanceStore((s) => s.paymentRuns);
   const complianceFilings = useFinanceStore((s) => s.complianceFilings);
   const itcMismatches = useFinanceStore((s) => s.itcMismatches);
+  const budgets = useFinanceStore((s) => s.budgets);
+  const updateBudget = useFinanceStore((s) => s.updateBudget);
   const requestItcCorrection = useFinanceStore((s) => s.requestItcCorrection);
   const markFilingFiled = useFinanceStore((s) => s.markFilingFiled);
   const companyName = useFinanceStore((s) => s.settings.companyName);
@@ -76,6 +79,10 @@ export function MisReport() {
     [misSeries, apInvoices, arInvoices, expenses, period]
   );
   const tds = useMemo(() => computeTdsRegister(apInvoices), [apInvoices]);
+  const budgetRows = useMemo(
+    () => computeBudgetVariance(budgets, apInvoices, expenses),
+    [budgets, apInvoices, expenses]
+  );
 
   const tdsBySection = useMemo(() => {
     const map = new Map<string, number>();
@@ -124,6 +131,9 @@ export function MisReport() {
           <Chip active={reportTab === "forecast"} onClick={() => setReportTab("forecast")}>
             13-Week Forecast
           </Chip>
+          <Chip active={reportTab === "budgets"} onClick={() => setReportTab("budgets")}>
+            Budget vs Actual
+          </Chip>
           <Chip active={reportTab === "compliance"} onClick={() => setReportTab("compliance")}>
             TDS &amp; Compliance
           </Chip>
@@ -166,6 +176,63 @@ export function MisReport() {
       </div>
 
       {reportTab === "forecast" && <CashflowForecast />}
+
+      {reportTab === "budgets" && (
+        <ChartCard
+          title="Budget vs Actual & variance commentary"
+          subtitle="Adjust monthly budgets inline to recompute variance & live Hinglish commentary"
+        >
+          <div className="space-y-4">
+            {budgetRows.map((row) => {
+              const over = row.variance > 0;
+              const pctBar = row.budget > 0 ? Math.min(100, Math.round((row.actual / row.budget) * 100)) : 0;
+              return (
+                <div
+                  key={row.category}
+                  className="rounded-[14px] border border-hairline bg-canvas/55 p-4 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-ink">{row.category}</span>
+                      <Badge tone={over ? "danger" : "success"}>
+                        {over ? `+${row.variancePct}% over` : `${Math.abs(row.variancePct)}% under`}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs tabular-nums">
+                      <span className="text-muted">
+                        Actual: <strong className="text-ink">{formatINR(row.actual)}</strong>
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 text-muted">
+                        Budget:
+                        <input
+                          type="number"
+                          min={0}
+                          step={5000}
+                          defaultValue={row.budget}
+                          onBlur={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val) && val !== row.budget) {
+                              updateBudget(row.category, val);
+                            }
+                          }}
+                          className="h-7 w-24 rounded-lg border border-hairline-strong bg-surface px-2 text-xs font-semibold text-ink tabular-nums"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-pill bg-surface-subtle">
+                    <div
+                      className={over ? "h-full rounded-pill bg-danger" : "h-full rounded-pill bg-accent"}
+                      style={{ width: `${pctBar}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-ink-secondary">{row.commentary}</p>
+                </div>
+              );
+            })}
+          </div>
+        </ChartCard>
+      )}
 
       {reportTab === "compliance" && (
         <div className="space-y-5">

@@ -9,12 +9,16 @@ import {
   IndianRupee,
   Mail,
   MessageSquare,
+  QrCode,
+  Pause,
+  Play,
 } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
 import {
   buildArCsv,
   calculateGst,
   computeArAging,
+  computeCustomerScore,
   generateReminderDraft,
   slugifyParty,
 } from "@/lib/finance";
@@ -30,6 +34,7 @@ import { Modal } from "@/components/atoms/Modal";
 import { SearchBar } from "@/components/molecules/SearchBar";
 import { FilterBar } from "@/components/molecules/FilterBar";
 import { EmptyState } from "@/components/molecules/EmptyState";
+import { EInvoiceModal } from "@/components/organisms/EInvoiceModal";
 import { SpotlightCard } from "@/components/motion/SpotlightCard";
 import { cn } from "@/lib/cn";
 
@@ -40,6 +45,8 @@ export function ReceivablesTable() {
   const addArInvoice = useFinanceStore((s) => s.addArInvoice);
   const sendArReminder = useFinanceStore((s) => s.sendArReminder);
   const recordArPayment = useFinanceStore((s) => s.recordArPayment);
+  const pausedCustomers = useFinanceStore((s) => s.pausedCollectionCustomers);
+  const togglePauseCollections = useFinanceStore((s) => s.togglePauseCollections);
   const pushToast = useFinanceStore((s) => s.pushToast);
 
   const [localSearch, setLocalSearch] = useState("");
@@ -49,6 +56,7 @@ export function ReceivablesTable() {
   const [reminderTarget, setReminderTarget] = useState<ArInvoice | null>(null);
   const [reminderChannel, setReminderChannel] = useState<"Email" | "WhatsApp">("Email");
   const [paymentTarget, setPaymentTarget] = useState<ArInvoice | null>(null);
+  const [complianceTarget, setComplianceTarget] = useState<ArInvoice | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"NEFT" | "RTGS" | "IMPS" | "UPI">("NEFT");
   const [createOpen, setCreateOpen] = useState(false);
@@ -229,20 +237,35 @@ export function ReceivablesTable() {
               <tbody>
                 {filtered.map((inv) => {
                   const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+                  const custInvoices = arInvoices.filter((x) => x.customer === inv.customer);
+                  const score = computeCustomerScore(custInvoices);
+                  const isPaused = pausedCustomers.includes(inv.customer);
                   return (
                     <tr
                       key={inv.id}
                       className="border-b border-hairline/80 transition-colors hover:bg-surface-hover"
                     >
                       <td className="px-4 py-3.5">
-                        <Link
-                          href={`/customers/${slugifyParty(inv.customer)}`}
-                          className="font-medium text-ink hover:text-accent transition-colors"
-                        >
-                          {inv.customer}
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/customers/${slugifyParty(inv.customer)}`}
+                            className="font-medium text-ink hover:text-accent transition-colors"
+                          >
+                            {inv.customer}
+                          </Link>
+                          <Badge tone={score.tone} className="px-1.5 py-0 text-[10px] tabular-nums">
+                            {score.score}/100
+                          </Badge>
+                          {isPaused && (
+                            <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
+                              Paused
+                            </Badge>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-xs text-muted tabular-nums">
                           {inv.invoiceNo} · {inv.description}
+                          {inv.eInvoiceIrn ? " · IRN ✓" : ""}
+                          {inv.promiseToPayDate ? ` · PTP ${formatShortDate(inv.promiseToPayDate)}` : ""}
                         </p>
                       </td>
                       <td className="px-4 py-3.5 text-xs text-ink-secondary whitespace-nowrap tabular-nums">
@@ -285,36 +308,59 @@ export function ReceivablesTable() {
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        {inv.status !== "Paid" ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setReminderTarget(inv);
-                                setReminderChannel("Email");
-                              }}
-                              leftIcon={<Send className="h-3 w-3" />}
-                            >
-                              Remind
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="success"
-                              onClick={() => {
-                                setPaymentTarget(inv);
-                                setPaymentAmount(String(balance));
-                              }}
-                              leftIcon={<IndianRupee className="h-3 w-3" />}
-                            >
-                              Collect
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-xs font-medium text-success-dark">
-                            Settled
-                          </span>
-                        )}
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            title="E-Invoice IRN, E-Way Bill & Promise-to-Pay"
+                            onClick={() => setComplianceTarget(inv)}
+                            leftIcon={<QrCode className="h-3 w-3" />}
+                          >
+                            IRN
+                          </Button>
+                          {inv.status !== "Paid" ? (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                title={isPaused ? "Resume auto-reminders" : "Pause auto-reminders"}
+                                onClick={() => togglePauseCollections(inv.customer)}
+                              >
+                                {isPaused ? (
+                                  <Play className="h-3 w-3 text-success-dark" />
+                                ) : (
+                                  <Pause className="h-3 w-3 text-muted" />
+                                )}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setReminderTarget(inv);
+                                  setReminderChannel("Email");
+                                }}
+                                leftIcon={<Send className="h-3 w-3" />}
+                              >
+                                Remind
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="success"
+                                onClick={() => {
+                                  setPaymentTarget(inv);
+                                  setPaymentAmount(String(balance));
+                                }}
+                                leftIcon={<IndianRupee className="h-3 w-3" />}
+                              >
+                                Collect
+                              </Button>
+                            </>
+                          ) : (
+                            <span className="text-xs font-medium text-success-dark pl-1">
+                              Settled
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -393,6 +439,17 @@ export function ReceivablesTable() {
               <pre className="whitespace-pre-wrap pt-2 font-sans text-sm leading-relaxed text-ink-secondary">
                 {draft.body}
               </pre>
+            </div>
+            <div className="grid grid-cols-3 gap-2 rounded-[12px] border border-hairline bg-surface p-2.5 text-[11px]">
+              <div className={reminderTarget.daysOverdue <= 6 ? "rounded-lg bg-accent-soft p-2 font-medium text-accent" : "p-2 text-muted"}>
+                Day 1 · Polite
+              </div>
+              <div className={reminderTarget.daysOverdue > 6 && reminderTarget.daysOverdue <= 14 ? "rounded-lg bg-amber-soft p-2 font-medium text-amber" : "p-2 text-muted"}>
+                Day 7 · Firm
+              </div>
+              <div className={reminderTarget.daysOverdue > 14 ? "rounded-lg bg-danger-soft p-2 font-medium text-danger-dark" : "p-2 text-muted"}>
+                Day 15 · Escalate
+              </div>
             </div>
             <p className="text-[11px] text-subtle">
               Simulated send: updates last-reminder timestamp and activity feed immediately.
@@ -553,6 +610,11 @@ export function ReceivablesTable() {
           </div>
         </form>
       </Modal>
+
+      <EInvoiceModal
+        invoice={complianceTarget}
+        onClose={() => setComplianceTarget(null)}
+      />
     </div>
   );
 }

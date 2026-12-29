@@ -115,6 +115,18 @@ export interface ArInvoice {
   status: ArStatus;
   lastReminderSent?: string;
   lastReminderChannel?: "Email" | "WhatsApp";
+  eInvoiceIrn?: string;
+  eInvoiceAckNo?: string;
+  eInvoiceDate?: string;
+  ewayBill?: {
+    number: string;
+    transporter: string;
+    vehicleNo: string;
+    distanceKm: number;
+    validUntil: string;
+  };
+  promiseToPayDate?: string;
+  promiseToPayNote?: string;
   timeline: TimelineEntry[];
   payments: PaymentRecord[];
 }
@@ -279,6 +291,47 @@ export interface ItcMismatch {
   requestedAt?: string;
 }
 
+/* ---------- V3 Types ---------- */
+
+export interface RiskFlag {
+  id: string;
+  type: "duplicate-invoice" | "bank-change" | "round-amount" | "duplicate-receipt" | "unusual-vendor";
+  severity: "high" | "medium";
+  title: string;
+  detail: string;
+  entityHref: string;
+  status: "Open" | "Confirmed Risk" | "Dismissed";
+  createdAt: string;
+}
+
+export interface AccrualEntry {
+  id: string;
+  vendor: string;
+  category: ApCategory;
+  description: string;
+  amount: number;
+  period: string;
+  status: "Proposed" | "Approved" | "Rejected";
+}
+
+export interface CloseTaskOverride {
+  [taskId: string]: boolean;
+}
+
+export interface BudgetLine {
+  category: string;
+  budgetAmount: number;
+}
+
+export interface WhatsAppMessage {
+  id: string;
+  role: "user" | "bot";
+  text: string;
+  timestamp: string;
+  linkHref?: string;
+  linkLabel?: string;
+}
+
 export interface MonthlyMisPoint {
   month: string;
   shortLabel: string;
@@ -299,6 +352,9 @@ export type ActivityModule =
   | "Recon"
   | "Expenses"
   | "Compliance"
+  | "Close"
+  | "Risk"
+  | "WhatsApp"
   | "MIS"
   | "Settings";
 
@@ -347,6 +403,12 @@ export interface FinanceStateData {
   complianceFilings: ComplianceFiling[];
   itcMismatches: ItcMismatch[];
   readAlertIds: string[];
+  riskFlags: RiskFlag[];
+  accruals: AccrualEntry[];
+  closeTaskOverrides: CloseTaskOverride;
+  pausedCollectionCustomers: string[];
+  budgets: BudgetLine[];
+  whatsappMessages: WhatsAppMessage[];
   misSeries: MonthlyMisPoint[];
   activities: ActivityEvent[];
   settings: FinanceSettings;
