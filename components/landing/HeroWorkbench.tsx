@@ -16,7 +16,7 @@ import {
 import { useFinanceStore } from "@/lib/store";
 import {
   computeDashboardMetrics,
-  computeGstr2bStatus,
+  computeGstSummary,
   computeTdsRegister,
   getPoMatchMeta,
 } from "@/lib/finance";
@@ -35,6 +35,7 @@ export function HeroWorkbench() {
   const bookEntries = useFinanceStore((s) => s.bookEntries);
   const reconMatches = useFinanceStore((s) => s.reconMatches);
   const expenses = useFinanceStore((s) => s.expenses);
+  const paymentRuns = useFinanceStore((s) => s.paymentRuns);
   const settings = useFinanceStore((s) => s.settings);
 
   const approveApInvoice = useFinanceStore((s) => s.approveApInvoice);
@@ -62,8 +63,8 @@ export function HeroWorkbench() {
   const overdueAr = arInvoices.filter(
     (i) => i.status !== "Paid" && i.daysOverdue > 0
   );
-  const gstr2b = computeGstr2bStatus(apInvoices);
-  const tds = computeTdsRegister(apInvoices);
+  const gst = computeGstSummary(apInvoices, arInvoices);
+  const tds = computeTdsRegister(apInvoices, paymentRuns);
 
   const tabs: { id: TabId; label: string; count?: number; icon: React.ReactNode }[] = [
     {
@@ -333,41 +334,49 @@ export function HeroWorkbench() {
 
         {tab === "compliance" && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-[12px] border border-success-border bg-success-soft/60 p-3">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wide text-success-dark">
-                  GSTR-2B Eligible ITC
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-[12px] border border-success-border bg-success-soft/60 p-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-success-dark">
+                  Eligible ITC
                 </p>
-                <p className="mt-1 text-lg font-bold text-ink tabular-nums" suppressHydrationWarning>
-                  {formatINR(gstr2b.eligibleItc)}
-                </p>
-                <p className="text-[11px] text-muted">
-                  Valid GSTIN &amp; 3-way matched
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums" suppressHydrationWarning>
+                  {formatINR(gst.eligibleItc)}
                 </p>
               </div>
-              <div className="rounded-[12px] border border-amber-border bg-amber-soft/70 p-3">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wide text-amber">
-                  Blocked / Held ITC
+              <div className="rounded-[12px] border border-amber-border bg-amber-soft/70 p-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-amber">
+                  Held ITC
                 </p>
-                <p className="mt-1 text-lg font-bold text-ink tabular-nums" suppressHydrationWarning>
-                  {formatINR(gstr2b.blockedItc + gstr2b.heldItc)}
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums" suppressHydrationWarning>
+                  {formatINR(gst.heldItc)}
                 </p>
-                <p className="text-[11px] text-muted">
-                  Missing GSTIN, PO, or variance
+              </div>
+              <div className="rounded-[12px] border border-clay-border bg-clay-soft/65 p-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-clay">
+                  Blocked ITC
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums" suppressHydrationWarning>
+                  {formatINR(gst.blockedItc)}
                 </p>
               </div>
             </div>
             <div className="rounded-[12px] border border-hairline bg-canvas/55 p-3 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-muted">TDS Provision (194C / 194I / 194J)</span>
+                <span className="text-muted">Output GST</span>
                 <span className="font-semibold text-ink tabular-nums" suppressHydrationWarning>
-                  {formatINR(tds.totalTds)}
+                  {formatINR(gst.outputGst)}
                 </span>
               </div>
               <div className="flex items-center justify-between border-t border-hairline pt-2">
-                <span className="text-muted">Net Vendor Payout (post-TDS)</span>
-                <span className="font-semibold text-accent tabular-nums" suppressHydrationWarning>
-                  {formatINR(tds.totalNet)}
+                <span className="font-semibold text-ink">Net GST Payable (Output − Eligible ITC)</span>
+                <span className="font-bold text-accent tabular-nums" suppressHydrationWarning>
+                  {formatINR(gst.netGstPayable)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-hairline pt-2">
+                <span className="text-muted">TDS Provision (194C / 194I / 194J)</span>
+                <span className="font-semibold text-ink tabular-nums" suppressHydrationWarning>
+                  {formatINR(tds.totalTds)}
                 </span>
               </div>
             </div>

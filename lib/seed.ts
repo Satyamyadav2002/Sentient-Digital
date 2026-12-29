@@ -54,6 +54,7 @@ function makeApInvoice(
   > & {
     paidMethod?: "NEFT" | "RTGS" | "IMPS" | "UPI" | "Bank Transfer";
     paidRef?: string;
+    paidAmountOverride?: number;
   }
 ): ApInvoice {
   const gst = calculateGst(partial.taxableAmount, partial.gstRate);
@@ -77,7 +78,7 @@ function makeApInvoice(
           {
             id: `pay-${partial.id}`,
             date: partial.paidDate,
-            amount: gst.totalAmount,
+            amount: partial.paidAmountOverride ?? gst.totalAmount,
             method: partial.paidMethod ?? "NEFT",
             reference: partial.paidRef ?? `UTR26${partial.id.toUpperCase()}891`,
           },
@@ -370,6 +371,7 @@ export function createSeedApInvoices(): ApInvoice[] {
       paidDate: "2026-12-14",
       paidMethod: "NEFT",
       paidRef: "UTR26348901223",
+      paidAmountOverride: 44080,
       confidence: 99,
       lineItems: [
         {
@@ -867,7 +869,7 @@ export function createSeedBankLines(): BankLine[] {
   return [
     { id: "bk-01", date: "2026-12-10", description: "NEFT CR INDUS AGRI FOODS", reference: "NEFT26344908112", amount: 115640, type: "credit" },
     { id: "bk-02", date: "2026-12-01", description: "IMPS CR SAPPHIRE EDTECH", reference: "IMPS26335001923", amount: 129800, type: "credit" },
-    { id: "bk-03", date: "2026-12-14", description: "NEFT DR ZOHO CORPORATION", reference: "UTR26348901223", amount: 44840, type: "debit" },
+    { id: "bk-03", date: "2026-12-14", description: "NEFT DR ZOHO CORPORATION", reference: "UTR26348901223", amount: 44080, type: "debit" },
     { id: "bk-04", date: "2026-12-18", description: "IMPS DR TATA POWER DDL", reference: "UTR26352099418", amount: 22575, type: "debit" },
     { id: "bk-05", date: "2026-12-09", description: "NEFT DR SHIVAM PACKAGING", reference: "UTR26343778102", amount: 33040, type: "debit" },
     { id: "bk-06", date: "2026-12-22", description: "NEFT CR DECCAN INFRA ADVANCE", reference: "NEFT26356112440", amount: 80000, type: "credit" },
@@ -886,7 +888,7 @@ export function createSeedBookEntries(): BookEntry[] {
   return [
     { id: "br-01", date: "2026-12-10", party: "Indus Agri Foods Pvt. Ltd.", reference: "NEFT26344908112", category: "Receivable", amount: 115640, type: "credit" },
     { id: "br-02", date: "2026-12-01", party: "Sapphire EdTech Pvt. Ltd.", reference: "IMPS26335001923", category: "Receivable", amount: 129800, type: "credit" },
-    { id: "br-03", date: "2026-12-14", party: "Zoho Corporation Pvt. Ltd.", reference: "UTR26348901223", category: "Software", amount: 44840, type: "debit" },
+    { id: "br-03", date: "2026-12-14", party: "Zoho Corporation Pvt. Ltd.", reference: "UTR26348901223", category: "Software", amount: 44080, type: "debit" },
     { id: "br-04", date: "2026-12-18", party: "Tata Power DDL", reference: "UTR26352099418", category: "Utilities", amount: 22575, type: "debit" },
     { id: "br-05", date: "2026-12-09", party: "Shivam Packaging Solutions", reference: "UTR26343778102", category: "Raw Material", amount: 33040, type: "debit" },
     { id: "br-06", date: "2026-12-22", party: "Deccan Infra Projects", reference: "NEFT26356112440", category: "Receivable", amount: 80000, type: "credit" },

@@ -30,8 +30,8 @@ import { ScrollProgressRail } from "@/components/motion/ScrollProgressRail";
 import { KineticManifesto } from "@/components/motion/KineticManifesto";
 import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import { STORAGE_KEY, useFinanceStore } from "@/lib/store";
-import { computeDashboardMetrics, computeGstr2bStatus } from "@/lib/finance";
-import { formatINRCompact } from "@/lib/format";
+import { computeDashboardMetrics, computeGstSummary } from "@/lib/finance";
+import { formatINR, formatINRCompact } from "@/lib/format";
 import { HeroWorkbench } from "./HeroWorkbench";
 import { RoiCalculator } from "./RoiCalculator";
 import { cn } from "@/lib/cn";
@@ -172,7 +172,7 @@ export function LandingPage() {
     expenses,
     settings: { baseCashBalance: settings.baseCashBalance },
   });
-  const gstr2b = computeGstr2bStatus(apInvoices);
+  const gst = computeGstSummary(apInvoices, arInvoices);
 
   const modules = [
     {
@@ -208,7 +208,7 @@ export function LandingPage() {
       title: "GST (GSTR-2B) & TDS",
       desc: "ITC eligibility breakdown, Rule 37 watch, 194C/194I/194J TDS register, CSV report, and TallyPrime XML export.",
       icon: Landmark,
-      stat: `${formatINRCompact(gstr2b.eligibleItc)} eligible ITC`,
+      stat: `${formatINR(gst.eligibleItc)} eligible ITC`,
     },
     {
       href: "/reports",
@@ -430,9 +430,9 @@ export function LandingPage() {
                 href: "/reconciliation",
               },
               {
-                label: "Eligible ITC (GSTR-2B)",
-                value: formatINRCompact(gstr2b.eligibleItc),
-                sub: `${formatINRCompact(gstr2b.blockedItc + gstr2b.heldItc)} blocked / held`,
+                label: "Net GST Payable",
+                value: formatINR(gst.netGstPayable),
+                sub: `Eligible ${formatINR(gst.eligibleItc)} · Held ${formatINR(gst.heldItc)} · Blocked ${formatINR(gst.blockedItc)}`,
                 href: "/compliance",
               },
             ].map((item) => (

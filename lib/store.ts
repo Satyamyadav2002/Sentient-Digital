@@ -26,11 +26,11 @@ import {
 import { createInitialSeedState } from "./seed";
 import {
   calculateGst,
-  DEMO_TODAY,
   EXPENSE_POLICY_LIMITS,
   generateMockEwayBill,
   generateMockIrn,
   getApprovalLevel,
+  getTodayIso,
   runAutoMatchSimulation,
   runInvoiceValidation,
 } from "./finance";
@@ -121,6 +121,7 @@ export interface FinanceStore extends FinanceStateData {
     date: string;
   }) => ExpenseClaim;
   approveExpense: (id: string, comment?: string) => void;
+  bulkApproveExpenses: (ids: string[]) => void;
   rejectExpense: (id: string, comment?: string) => void;
   reimburseExpense: (id: string) => void;
 
@@ -575,12 +576,12 @@ export const useFinanceStore = create<FinanceStore>()(
               ? {
                   ...i,
                   status: "Paid",
-                  paidDate: DEMO_TODAY,
+                  paidDate: getTodayIso(),
                   payments: [
                     ...i.payments,
                     {
                       id: uid("pay"),
-                      date: DEMO_TODAY,
+                      date: getTodayIso(),
                       amount: i.totalAmount,
                       method,
                       reference: ref,
@@ -714,7 +715,7 @@ export const useFinanceStore = create<FinanceStore>()(
           customerEmail: input.customerEmail,
           customerPhone: input.customerPhone,
           gstin: input.gstin.toUpperCase(),
-          issueDate: DEMO_TODAY,
+          issueDate: getTodayIso(),
           dueDate: input.dueDate,
           description: input.description,
           taxableAmount: input.taxableAmount,
@@ -825,7 +826,7 @@ export const useFinanceStore = create<FinanceStore>()(
                     ...i.payments,
                     {
                       id: uid("cpay"),
-                      date: DEMO_TODAY,
+                      date: getTodayIso(),
                       amount: Math.round(amount),
                       method,
                       reference: ref,
@@ -1109,6 +1110,55 @@ export const useFinanceStore = create<FinanceStore>()(
         });
       },
 
+      bulkApproveExpenses: (ids) => {
+        if (!ids.length) return;
+        const eligible = get().expenses.filter(
+          (e) => ids.includes(e.id) && e.status === "Pending Approval"
+        );
+        if (!eligible.length) return;
+        const idSet = new Set(eligible.map((e) => e.id));
+        const total = eligible.reduce((s, e) => s + e.amount, 0);
+        set((s) => ({
+          expenses: s.expenses.map((e) =>
+            idSet.has(e.id)
+              ? {
+                  ...e,
+                  status: "Approved",
+                  timeline: [
+                    ...e.timeline,
+                    {
+                      id: uid("et"),
+                      timestamp: nowIso(),
+                      actor: "Finance Reviewer",
+                      action: "Approved via bulk action",
+                      tone: "success",
+                    },
+                  ],
+                }
+              : e
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              actor: "Finance Reviewer",
+              title: `Bulk approved ${eligible.length} expense claim${eligible.length === 1 ? "" : "s"}`,
+              description: `Total value ${formatINR(total)}`,
+              module: "Expenses",
+              tone: "success",
+              href: "/approvals",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `${eligible.length} expense${eligible.length === 1 ? "" : "s"} approved`,
+          description: `Combined value ${formatINR(total)}`,
+          tone: "success",
+        });
+      },
+
       rejectExpense: (id, comment) => {
         const claim = get().expenses.find((e) => e.id === id);
         if (!claim) return;
@@ -1279,7 +1329,7 @@ export const useFinanceStore = create<FinanceStore>()(
           vendor: input.vendor.trim(),
           vendorEmail: input.vendorEmail.trim(),
           gstin: input.gstin.trim().toUpperCase(),
-          issueDate: DEMO_TODAY,
+          issueDate: getTodayIso(),
           expectedDate: input.expectedDate,
           gstRate: input.gstRate,
           status: "Sent",
@@ -1353,7 +1403,7 @@ export const useFinanceStore = create<FinanceStore>()(
           grnNumber,
           poId: po.id,
           poNumber: po.poNumber,
-          date: DEMO_TODAY,
+          date: getTodayIso(),
           receivedBy: input.receivedBy.trim() || "Warehouse Ops",
           items: input.items,
           note: input.note?.trim() || undefined,
@@ -1435,7 +1485,7 @@ export const useFinanceStore = create<FinanceStore>()(
         const run: PaymentRun = {
           id: uid("pr"),
           runNo,
-          date: DEMO_TODAY,
+          date: getTodayIso(),
           createdAt: nowIso(),
           submittedAt: nowIso(),
           status: "Pending Approval",
@@ -1535,7 +1585,7 @@ export const useFinanceStore = create<FinanceStore>()(
 
         const newBankLines = run.items.map((it) => ({
           id: uid("bk-pr"),
-          date: DEMO_TODAY,
+          date: getTodayIso(),
           description: `${it.method} DR ${it.vendor.toUpperCase()} (${run.runNo})`,
           reference: `${run.runNo}-${it.invoiceNo}`,
           amount: it.netAmount,
@@ -1560,12 +1610,12 @@ export const useFinanceStore = create<FinanceStore>()(
             return {
               ...inv,
               status: "Paid",
-              paidDate: DEMO_TODAY,
+              paidDate: getTodayIso(),
               payments: [
                 ...inv.payments,
                 {
                   id: uid("pay"),
-                  date: DEMO_TODAY,
+                  date: getTodayIso(),
                   amount: it.netAmount,
                   method: it.method,
                   reference: `${run.runNo}-${it.invoiceNo}`,

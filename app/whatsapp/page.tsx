@@ -6,7 +6,7 @@ import { Send, ArrowUpRight } from "lucide-react";
 import { AppShell } from "@/components/templates/AppShell";
 import { PageHeader } from "@/components/templates/PageHeader";
 import { useFinanceStore } from "@/lib/store";
-import { computeDashboardMetrics, DEMO_TODAY, EXPENSE_CATEGORIES } from "@/lib/finance";
+import { computeDashboardMetrics, EXPENSE_CATEGORIES, getTodayIso } from "@/lib/finance";
 import { formatINR } from "@/lib/format";
 import { ExpenseCategory } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -85,7 +85,7 @@ export default function WhatsappAssistantPage() {
         description: "Logged via WhatsApp assistant",
         amount,
         receiptAttached: false,
-        date: DEMO_TODAY,
+        date: getTodayIso(),
       });
       addWhatsappMessage({
         role: "bot",

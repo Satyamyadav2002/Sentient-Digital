@@ -11,7 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
-import { DEMO_TODAY, EXPENSE_CATEGORIES, EXPENSE_POLICY_LIMITS } from "@/lib/finance";
+import { EXPENSE_CATEGORIES, EXPENSE_POLICY_LIMITS, getTodayIso } from "@/lib/finance";
 import { ExpenseCategory, ExpenseClaim } from "@/lib/types";
 import { expenseStatusTone } from "@/lib/ui";
 import { formatINR, formatShortDate } from "@/lib/format";
@@ -51,7 +51,7 @@ export function ExpenseList() {
     description: "",
     amount: "8500",
     receiptAttached: true,
-    date: DEMO_TODAY,
+    date: getTodayIso(),
   });
 
   const filtered = useMemo(
@@ -63,7 +63,9 @@ export function ExpenseList() {
   const totalPending = expenses
     .filter((e) => e.status === "Pending Approval")
     .reduce((s, e) => s + e.amount, 0);
-  const policyFlagCount = expenses.filter((e) => !e.withinPolicy).length;
+  const policyFlagCount = expenses.filter(
+    (e) => e.status === "Pending Approval" && !e.withinPolicy
+  ).length;
 
   const currentLimit = EXPENSE_POLICY_LIMITS[form.category];
   const numericAmount = Number(form.amount) || 0;

@@ -9,13 +9,15 @@ import {
   AlertTriangle,
   Ban,
   ArrowUpRight,
+  CheckCircle2,
+  CalendarClock,
 } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
 import {
   buildTallyXml,
   buildTdsCsv,
   computeGstr2bSideBySide,
-  computeGstr2bStatus,
+  computeGstSummary,
   computeTdsRegister,
 } from "@/lib/finance";
 import { downloadFile, formatINR, formatShortDate } from "@/lib/format";
@@ -26,33 +28,43 @@ import { Chip } from "@/components/atoms/Chip";
 import { CsvImportTab } from "@/components/organisms/CsvImportTab";
 import { cn } from "@/lib/cn";
 
-type ComplianceTab = "gstr2b" | "sidebyside" | "tds" | "tally" | "import";
+type ComplianceTab = "gstr2b" | "sidebyside" | "tds" | "calendar" | "tally" | "import";
 
 export function ComplianceHub() {
   const apInvoices = useFinanceStore((s) => s.apInvoices);
+  const arInvoices = useFinanceStore((s) => s.arInvoices);
+  const paymentRuns = useFinanceStore((s) => s.paymentRuns);
+  const complianceFilings = useFinanceStore((s) => s.complianceFilings);
+  const markFilingFiled = useFinanceStore((s) => s.markFilingFiled);
   const companyName = useFinanceStore((s) => s.settings.companyName);
   const pushToast = useFinanceStore((s) => s.pushToast);
 
   const [tab, setTab] = useState<ComplianceTab>("gstr2b");
   const [itcFilter, setItcFilter] = useState<string>("all");
 
-  const gstr2b = useMemo(() => computeGstr2bStatus(apInvoices), [apInvoices]);
+  const gst = useMemo(
+    () => computeGstSummary(apInvoices, arInvoices),
+    [apInvoices, arInvoices]
+  );
   const sideBySide = useMemo(() => computeGstr2bSideBySide(apInvoices), [apInvoices]);
-  const tds = useMemo(() => computeTdsRegister(apInvoices), [apInvoices]);
+  const tds = useMemo(
+    () => computeTdsRegister(apInvoices, paymentRuns),
+    [apInvoices, paymentRuns]
+  );
   const xmlPreview = useMemo(
     () => buildTallyXml(apInvoices, companyName),
     [apInvoices, companyName]
   );
 
   const filteredGstrRows = useMemo(() => {
-    if (itcFilter === "all") return gstr2b.rows;
+    if (itcFilter === "all") return gst.rows;
     if (itcFilter === "held") {
-      return gstr2b.rows.filter(
+      return gst.rows.filter(
         (r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance"
       );
     }
-    return gstr2b.rows.filter((r) => r.bucket === itcFilter);
-  }, [gstr2b.rows, itcFilter]);
+    return gst.rows.filter((r) => r.bucket === itcFilter);
+  }, [gst.rows, itcFilter]);
 
   const handleDownloadTds = () => {
     downloadFile(
@@ -83,42 +95,51 @@ export function ComplianceHub() {
 
   return (
     <div className="space-y-5">
-      {/* Top KPI summary */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Top KPI summary — single source of truth shared with Landing & Reports */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-[18px] border border-hairline bg-surface p-4 shadow-xs">
-          <p className="text-xs font-medium text-muted">Total Input GST</p>
+          <p className="text-xs font-medium text-muted">Output GST</p>
           <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
-            {formatINR(gstr2b.totalItc)}
+            {formatINR(gst.outputGst)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            {gstr2b.rows.length} active purchase bills
+            From {arInvoices.length} sales invoices
           </p>
         </div>
         <div className="rounded-[18px] border border-success-border bg-success-soft/55 p-4 shadow-xs">
-          <p className="text-xs font-medium text-success-dark">Eligible ITC (GSTR-2B)</p>
+          <p className="text-xs font-medium text-success-dark">Eligible ITC</p>
           <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
-            {formatINR(gstr2b.eligibleItc)}
+            {formatINR(gst.eligibleItc)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
             Valid GSTIN + 3-way matched
           </p>
         </div>
         <div className="rounded-[18px] border border-amber-border bg-amber-soft/65 p-4 shadow-xs">
-          <p className="text-xs font-medium text-amber">Held (PO / GRN / Variance)</p>
+          <p className="text-xs font-medium text-amber">Held ITC</p>
           <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
-            {formatINR(gstr2b.heldItc)}
+            {formatINR(gst.heldItc)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            Verify before claiming credit
+            Excluded until verified
           </p>
         </div>
         <div className="rounded-[18px] border border-clay-border bg-clay-soft/60 p-4 shadow-xs">
-          <p className="text-xs font-medium text-clay">Blocked (GSTIN Missing)</p>
+          <p className="text-xs font-medium text-clay">Blocked ITC</p>
           <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
-            {formatINR(gstr2b.blockedItc)}
+            {formatINR(gst.blockedItc)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            Cannot claim ITC without valid GSTIN
+            Missing / invalid GSTIN
+          </p>
+        </div>
+        <div className="col-span-2 rounded-[18px] border border-accent-border bg-accent-soft/65 p-4 shadow-xs lg:col-span-1">
+          <p className="text-xs font-semibold text-accent">Net GST Payable</p>
+          <p className="mt-1 text-xl font-bold text-accent tabular-nums">
+            {formatINR(gst.netGstPayable)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted">
+            Output − Eligible ITC
           </p>
         </div>
       </div>
@@ -135,6 +156,9 @@ export function ComplianceHub() {
           <Chip active={tab === "tds"} onClick={() => setTab("tds")}>
             TDS Register (194C/I/J)
           </Chip>
+          <Chip active={tab === "calendar"} onClick={() => setTab("calendar")}>
+            Compliance Calendar
+          </Chip>
           <Chip active={tab === "import"} onClick={() => setTab("import")}>
             Import CSV Bills
           </Chip>
@@ -144,6 +168,13 @@ export function ComplianceHub() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/reports?tab=compliance"
+            className="inline-flex items-center gap-1 rounded-pill border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold text-accent hover:border-accent-border hover:bg-accent-soft transition-colors whitespace-nowrap"
+          >
+            Reports → TDS &amp; Compliance
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
           {tab === "tds" && (
             <Button
               size="sm"
@@ -168,12 +199,12 @@ export function ComplianceHub() {
       {tab === "gstr2b" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Chip active={itcFilter === "all"} count={gstr2b.rows.length} onClick={() => setItcFilter("all")}>
+            <Chip active={itcFilter === "all"} count={gst.rows.length} onClick={() => setItcFilter("all")}>
               All bills
             </Chip>
             <Chip
               active={itcFilter === "eligible"}
-              count={gstr2b.rows.filter((r) => r.bucket === "eligible").length}
+              count={gst.rows.filter((r) => r.bucket === "eligible").length}
               onClick={() => setItcFilter("eligible")}
             >
               Eligible
@@ -181,7 +212,7 @@ export function ComplianceHub() {
             <Chip
               active={itcFilter === "held"}
               count={
-                gstr2b.rows.filter(
+                gst.rows.filter(
                   (r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance"
                 ).length
               }
@@ -191,7 +222,7 @@ export function ComplianceHub() {
             </Chip>
             <Chip
               active={itcFilter === "blocked-gstin"}
-              count={gstr2b.rows.filter((r) => r.bucket === "blocked-gstin").length}
+              count={gst.rows.filter((r) => r.bucket === "blocked-gstin").length}
               onClick={() => setItcFilter("blocked-gstin")}
             >
               Blocked GSTIN
@@ -436,6 +467,134 @@ export function ComplianceHub() {
         </div>
       )}
 
+      {/* Tab: Compliance Filing Calendar */}
+      {tab === "calendar" && (
+        <div className="overflow-hidden rounded-card border border-hairline bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-canvas px-5 py-3">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-accent" />
+              <h2 className="text-sm font-semibold text-ink">
+                GST &amp; TDS Statutory Filing Calendar
+              </h2>
+            </div>
+            <Link
+              href="/reports?tab=compliance"
+              className="text-xs font-semibold text-accent hover:underline"
+            >
+              Open full Reports → TDS &amp; Compliance →
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-hairline bg-canvas/50 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+                  <th className="px-4 py-3">Return</th>
+                  <th className="px-4 py-3">Period</th>
+                  <th className="px-4 py-3">Due Date</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline/70">
+                {complianceFilings.map((f) => (
+                  <tr key={f.id} className="hover:bg-surface-hover">
+                    <td className="px-4 py-3 font-semibold text-ink">{f.returnType}</td>
+                    <td className="px-4 py-3 text-ink-secondary">{f.period}</td>
+                    <td className="px-4 py-3 text-muted tabular-nums">
+                      {formatShortDate(f.dueDate)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge
+                        tone={
+                          f.status === "Filed"
+                            ? "success"
+                            : f.status === "Overdue"
+                            ? "danger"
+                            : "warning"
+                        }
+                        dot
+                      >
+                        {f.status}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {f.status === "Filed" ? (
+                        <span className="text-[11px] text-subtle tabular-nums">
+                          {f.reference}
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          leftIcon={<CheckCircle2 className="h-3 w-3" />}
+                          onClick={() => markFilingFiled(f.id)}
+                        >
+                          Mark filed
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Always-visible quick Compliance Calendar preview below main tab */}
+      {tab !== "calendar" && (
+        <section className="rounded-card border border-hairline bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-accent" />
+              <h2 className="text-sm font-semibold text-ink">
+                Upcoming Compliance Deadlines
+              </h2>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setTab("calendar")}
+                className="text-xs font-medium text-ink-secondary hover:text-accent"
+              >
+                View full calendar ({complianceFilings.length})
+              </button>
+              <Link
+                href="/reports?tab=compliance"
+                className="text-xs font-semibold text-accent hover:underline"
+              >
+                Reports → TDS &amp; Compliance →
+              </Link>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {complianceFilings
+              .filter((f) => f.status !== "Filed")
+              .slice(0, 4)
+              .map((f) => (
+                <div
+                  key={f.id}
+                  className="flex items-center justify-between gap-2 rounded-[12px] border border-hairline bg-canvas px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-ink">{f.returnType}</p>
+                    <p className="truncate text-[11px] text-muted tabular-nums">
+                      {f.period} · {formatShortDate(f.dueDate)}
+                    </p>
+                  </div>
+                  <Badge
+                    tone={f.status === "Overdue" ? "danger" : "warning"}
+                    className="shrink-0"
+                    dot
+                  >
+                    {f.status}
+                  </Badge>
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+
       {/* Tab: CSV Import Simulation */}
       {tab === "import" && <CsvImportTab />}
 
@@ -448,7 +607,7 @@ export function ComplianceHub() {
                 TallyPrime Purchase Voucher XML
               </h2>
               <p className="text-xs text-muted mt-0.5">
-                Generated directly from {gstr2b.rows.length} non-rejected payables for{" "}
+                Generated directly from {gst.rows.length} non-rejected payables for{" "}
                 <strong className="text-ink">{companyName}</strong>. Import via Gateway of Tally → Import → Vouchers.
               </p>
             </div>

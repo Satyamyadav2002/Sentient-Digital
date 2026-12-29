@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { Download, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
-import { DEMO_TODAY, parseImportCsv, SAMPLE_IMPORT_CSV } from "@/lib/finance";
+import { getTodayIso, parseImportCsv, SAMPLE_IMPORT_CSV } from "@/lib/finance";
 import { downloadFile, formatINR } from "@/lib/format";
 import { Button } from "@/components/atoms/Button";
 import { Badge } from "@/components/atoms/Badge";
@@ -37,7 +37,7 @@ export function CsvImportTab() {
         category: row.category,
         taxableAmount: row.taxableAmount,
         gstRate: row.gstRate,
-        issueDate: DEMO_TODAY,
+        issueDate: getTodayIso(),
         dueDate: row.dueDate,
         poNumber: row.poNumber,
         grnNumber: row.grnNumber || undefined,

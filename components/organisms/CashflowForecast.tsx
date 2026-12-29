@@ -116,8 +116,11 @@ export function CashflowForecast({ compact = false }: { compact?: boolean }) {
             }
           >
             <p className="text-[10.5px] font-medium text-muted">Lowest Cash</p>
-            <p className="mt-0.5 text-sm font-bold text-ink tabular-nums">
-              {formatINRCompact(forecast.lowestCashBalance)}
+            <p
+              className="mt-0.5 text-sm font-bold text-ink tabular-nums"
+              title={formatINR(forecast.lowestCashBalance)}
+            >
+              {formatINR(forecast.lowestCashBalance)}
             </p>
             <p className="truncate text-[10px] text-muted">{forecast.lowestCashWeek}</p>
           </div>
@@ -129,43 +132,59 @@ export function CashflowForecast({ compact = false }: { compact?: boolean }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-6">
-          <label className="block rounded-[12px] border border-hairline bg-canvas/70 px-3.5 py-2.5">
-            <div className="flex items-center justify-between text-[11px] font-medium">
-              <span className="text-ink-secondary">Collection delay</span>
-              <span className="font-semibold text-accent tabular-nums">
-                +{collectionDelay}d
-              </span>
+        <div className="space-y-2 lg:col-span-6">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block rounded-[12px] border border-hairline bg-canvas/70 px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium">
+                <span className="text-ink-secondary">Collection delay</span>
+                <span className="font-semibold text-accent tabular-nums">
+                  +{collectionDelay}d
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={30}
+                step={1}
+                value={collectionDelay}
+                onChange={(e) => setCollectionDelay(Number(e.target.value))}
+                aria-label="Collection delay in days"
+                className="mt-1.5 h-1.5 w-full cursor-pointer appearance-none rounded-pill bg-hairline-strong accent-emerald-700"
+              />
+            </label>
+            <label className="block rounded-[12px] border border-hairline bg-canvas/70 px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium">
+                <span className="text-ink-secondary">Payment delay</span>
+                <span className="font-semibold text-amber tabular-nums">
+                  +{paymentDelay}d
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={30}
+                step={1}
+                value={paymentDelay}
+                onChange={(e) => setPaymentDelay(Number(e.target.value))}
+                aria-label="Payment delay in days"
+                className="mt-1.5 h-1.5 w-full cursor-pointer appearance-none rounded-pill bg-hairline-strong accent-amber-600"
+              />
+            </label>
+          </div>
+          {(collectionDelay !== 0 || paymentDelay !== 0) && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollectionDelay(0);
+                  setPaymentDelay(0);
+                }}
+                className="text-[11px] font-semibold text-accent hover:underline"
+              >
+                Reset sliders to baseline (0d / 0d)
+              </button>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={30}
-              step={1}
-              value={collectionDelay}
-              onChange={(e) => setCollectionDelay(Number(e.target.value))}
-              aria-label="Collection delay in days"
-              className="mt-1.5 h-1.5 w-full cursor-pointer appearance-none rounded-pill bg-hairline-strong accent-emerald-700"
-            />
-          </label>
-          <label className="block rounded-[12px] border border-hairline bg-canvas/70 px-3.5 py-2.5">
-            <div className="flex items-center justify-between text-[11px] font-medium">
-              <span className="text-ink-secondary">Payment delay</span>
-              <span className="font-semibold text-amber tabular-nums">
-                +{paymentDelay}d
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={30}
-              step={1}
-              value={paymentDelay}
-              onChange={(e) => setPaymentDelay(Number(e.target.value))}
-              aria-label="Payment delay in days"
-              className="mt-1.5 h-1.5 w-full cursor-pointer appearance-none rounded-pill bg-hairline-strong accent-amber-600"
-            />
-          </label>
+          )}
         </div>
       </div>
 

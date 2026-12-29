@@ -7,6 +7,7 @@ import {
   FinanceSettings,
   ItcMismatch,
   MonthlyMisPoint,
+  PaymentRun,
   PurchaseOrder,
   GoodsReceivedNote,
   ReconMatch,
@@ -14,8 +15,7 @@ import {
 import {
   computeCashflowForecast,
   computeDashboardMetrics,
-  computeGstr2bStatus,
-  computeMisSummary,
+  computeGstSummary,
   computeTdsRegister,
   slugifyParty,
 } from "./finance";
@@ -56,6 +56,7 @@ export function answerCopilotQuestion(
     expenses: ExpenseClaim[];
     purchaseOrders: PurchaseOrder[];
     grns: GoodsReceivedNote[];
+    paymentRuns?: PaymentRun[];
     complianceFilings: ComplianceFiling[];
     itcMismatches: ItcMismatch[];
     misSeries: MonthlyMisPoint[];
@@ -65,27 +66,21 @@ export function answerCopilotQuestion(
 ): CopilotReply {
   const q = rawQuery.trim().toLowerCase();
   const metrics = computeDashboardMetrics(state);
-  const misMonth = computeMisSummary(
-    state.misSeries,
-    state.apInvoices,
-    state.arInvoices,
-    state.expenses,
-    "month"
-  );
 
   // GST / ITC / TDS (checked before generic "payable" keyword so "GST payable?" routes here!)
   if (q.includes("gst") || q.includes("itc") || q.includes("tds") || q.includes("tax")) {
-    const gstr = computeGstr2bStatus(state.apInvoices);
-    const tds = computeTdsRegister(state.apInvoices);
+    const gst = computeGstSummary(state.apInvoices, state.arInvoices);
+    const tds = computeTdsRegister(state.apInvoices, state.paymentRuns ?? []);
     const openMismatches = state.itcMismatches.filter((m) => m.status === "Open").length;
 
     return {
-      text: `Is month ka **Net GST Payable ${formatINR(misMonth.netGstPayable)}** hai (Output GST minus ITC). GSTR-2B aur TDS snapshot:`,
+      text: `Is month ka **Net GST Payable ${formatINR(gst.netGstPayable)}** hai (Output GST − Eligible ITC only; Held & Blocked ITC excluded). Snapshot:`,
       rows: [
-        { label: "Output GST (Sales / GSTR-1)", value: formatINR(misMonth.outputGst), href: "/reports" },
-        { label: "Eligible Input Tax Credit (GSTR-2B)", value: formatINR(gstr.eligibleItc), href: "/compliance" },
-        { label: "Blocked / Held ITC", value: formatINR(gstr.blockedItc + gstr.heldItc), href: "/compliance" },
-        { label: "Indicative TDS Provision", value: formatINR(tds.totalTds), href: "/compliance" },
+        { label: "Output GST", value: formatINR(gst.outputGst), href: "/reports" },
+        { label: "Eligible ITC", value: formatINR(gst.eligibleItc), href: "/compliance" },
+        { label: "Held ITC", value: formatINR(gst.heldItc), href: "/compliance" },
+        { label: "Blocked ITC", value: formatINR(gst.blockedItc), href: "/compliance" },
+        { label: "TDS Provision", value: formatINR(tds.totalTds), href: "/compliance" },
         { label: "Open ITC Mismatches", value: `${openMismatches} items`, href: "/reports?tab=compliance" },
       ],
       links: [

@@ -45,6 +45,8 @@ export function MisReport() {
       ? "compliance"
       : initialTabParam === "forecast"
       ? "forecast"
+      : initialTabParam === "budgets"
+      ? "budgets"
       : "overview"
   );
   const [period, setPeriod] = useState<MisPeriod>("quarter");
@@ -69,7 +71,12 @@ export function MisReport() {
   }, []);
 
   useEffect(() => {
-    if (initialTabParam === "compliance" || initialTabParam === "forecast" || initialTabParam === "overview") {
+    if (
+      initialTabParam === "compliance" ||
+      initialTabParam === "forecast" ||
+      initialTabParam === "budgets" ||
+      initialTabParam === "overview"
+    ) {
       setReportTab(initialTabParam);
     }
   }, [initialTabParam]);
@@ -78,7 +85,10 @@ export function MisReport() {
     () => computeMisSummary(misSeries, apInvoices, arInvoices, expenses, period),
     [misSeries, apInvoices, arInvoices, expenses, period]
   );
-  const tds = useMemo(() => computeTdsRegister(apInvoices), [apInvoices]);
+  const tds = useMemo(
+    () => computeTdsRegister(apInvoices, paymentRuns),
+    [apInvoices, paymentRuns]
+  );
   const budgetRows = useMemo(
     () => computeBudgetVariance(budgets, apInvoices, expenses),
     [budgets, apInvoices, expenses]
@@ -90,15 +100,8 @@ export function MisReport() {
       if (r.tdsAmount <= 0) continue;
       map.set(r.section, (map.get(r.section) ?? 0) + r.tdsAmount);
     }
-    for (const pr of paymentRuns) {
-      for (const it of pr.items) {
-        if (it.tdsAmount <= 0) continue;
-        const sec = it.category === "Rent" ? "194I(b) (runs)" : it.category === "Logistics" ? "194C (runs)" : "194J (runs)";
-        map.set(sec, (map.get(sec) ?? 0) + it.tdsAmount);
-      }
-    }
     return Array.from(map.entries()).map(([section, amount]) => ({ section, amount }));
-  }, [tds.rows, paymentRuns]);
+  }, [tds.rows]);
 
   const handleDownloadPack = () => {
     const csv = buildMisCsv(period, summary, companyName);
@@ -440,35 +443,51 @@ export function MisReport() {
 
             <ChartCard
               title="GST Compliance Summary"
-              subtitle="Output tax liability vs eligible input tax credit (ITC)"
+              subtitle="Single source of truth — Net GST subtracts Eligible ITC only"
               className="lg:col-span-5"
               action={<Landmark className="h-5 w-5 text-amber" />}
             >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between rounded-[14px] border border-hairline bg-canvas p-3.5">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between rounded-[14px] border border-hairline bg-canvas p-3">
                   <div>
-                    <p className="text-xs font-medium text-muted">Output GST (Sales)</p>
+                    <p className="text-xs font-medium text-muted">Output GST</p>
                     <p className="text-[11px] text-subtle">GSTR-1 liability</p>
                   </div>
                   <Amount value={summary.outputGst} className="text-base font-semibold text-ink" />
                 </div>
-                <div className="flex items-center justify-between rounded-[14px] border border-hairline bg-canvas p-3.5">
+                <div className="flex items-center justify-between rounded-[14px] border border-success-border bg-success-soft/50 p-3">
                   <div>
-                    <p className="text-xs font-medium text-muted">Input Tax Credit (ITC)</p>
-                    <p className="text-[11px] text-subtle">GSTR-2B matched</p>
+                    <p className="text-xs font-medium text-success-dark">Eligible ITC</p>
+                    <p className="text-[11px] text-muted">Valid GSTIN + 3-way matched</p>
                   </div>
-                  <Amount value={summary.inputGst} className="text-base font-semibold text-success-dark" />
+                  <Amount value={summary.eligibleItc} className="text-base font-semibold text-success-dark" />
                 </div>
-                <div className="flex items-center justify-between rounded-[14px] border border-accent-border bg-accent-soft/50 p-4">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-[12px] border border-amber-border bg-amber-soft/55 px-3 py-2">
+                    <p className="text-[11px] font-medium text-amber">Held ITC</p>
+                    <Amount value={summary.heldItc} className="text-sm font-semibold text-ink" />
+                  </div>
+                  <div className="rounded-[12px] border border-clay-border bg-clay-soft/55 px-3 py-2">
+                    <p className="text-[11px] font-medium text-clay">Blocked ITC</p>
+                    <Amount value={summary.blockedItc} className="text-sm font-semibold text-ink" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between rounded-[14px] border border-accent-border bg-accent-soft/55 p-3.5">
                   <div className="flex items-center gap-2.5">
                     <ReceiptText className="h-5 w-5 text-accent" />
                     <div>
                       <p className="text-xs font-semibold text-ink">Net GST Payable</p>
-                      <p className="text-[11px] text-muted">Output minus ITC</p>
+                      <p className="text-[11px] text-muted">Output − Eligible ITC</p>
                     </div>
                   </div>
                   <Amount value={summary.netGstPayable} className="text-lg font-bold text-accent" />
                 </div>
+                <Link
+                  href="/compliance"
+                  className="inline-block text-xs font-semibold text-accent hover:underline"
+                >
+                  Open GST &amp; TDS Hub (identical figures) →
+                </Link>
               </div>
             </ChartCard>
           </div>

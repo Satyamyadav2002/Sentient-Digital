@@ -76,7 +76,7 @@ export default function MonthEndClosePage() {
     {
       id: "chk-gst",
       label: "Monthly GST & ITC computed",
-      detail: `Net GST Payable ${formatINR(mis.netGstPayable)} (Output − ITC)`,
+      detail: `Net GST Payable ${formatINR(mis.netGstPayable)} (Output − Eligible ITC)`,
       autoDone: mis.outputGst > 0,
       href: "/reports?tab=compliance",
     },

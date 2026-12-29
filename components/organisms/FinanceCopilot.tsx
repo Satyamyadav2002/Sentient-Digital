@@ -54,6 +54,7 @@ export function FinanceCopilot() {
   const expenses = useFinanceStore((s) => s.expenses);
   const purchaseOrders = useFinanceStore((s) => s.purchaseOrders);
   const grns = useFinanceStore((s) => s.grns);
+  const paymentRuns = useFinanceStore((s) => s.paymentRuns);
   const complianceFilings = useFinanceStore((s) => s.complianceFilings);
   const itcMismatches = useFinanceStore((s) => s.itcMismatches);
   const misSeries = useFinanceStore((s) => s.misSeries);
@@ -97,6 +98,7 @@ export function FinanceCopilot() {
       expenses,
       purchaseOrders,
       grns,
+      paymentRuns,
       complianceFilings,
       itcMismatches,
       misSeries,

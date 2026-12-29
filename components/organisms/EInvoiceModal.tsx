@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { QrCode, Truck, CalendarClock } from "lucide-react";
 import { ArInvoice } from "@/lib/types";
 import { useFinanceStore } from "@/lib/store";
-import { daysBetween, DEMO_TODAY } from "@/lib/finance";
+import { daysBetween, getTodayIso } from "@/lib/finance";
 import { formatINR, formatShortDate } from "@/lib/format";
 import { Button } from "@/components/atoms/Button";
 import { Badge } from "@/components/atoms/Badge";
@@ -73,7 +73,7 @@ export function EInvoiceModal({
 
   const eligibleEway = invoice.totalAmount > 50000;
   const ewayDaysLeft = invoice.ewayBill
-    ? Math.max(0, daysBetween(DEMO_TODAY, invoice.ewayBill.validUntil))
+    ? Math.max(0, daysBetween(getTodayIso(), invoice.ewayBill.validUntil))
     : null;
 
   return (
@@ -113,7 +113,7 @@ export function EInvoiceModal({
               <MockIrnQr seed={invoice.eInvoiceIrn} />
               <div className="min-w-0 space-y-1">
                 <p className="text-muted">Ack No: <strong className="text-ink tabular-nums">{invoice.eInvoiceAckNo}</strong></p>
-                <p className="text-muted">Ack Date: <strong className="text-ink tabular-nums">{formatShortDate(invoice.eInvoiceDate || DEMO_TODAY)}</strong></p>
+                <p className="text-muted">Ack Date: <strong className="text-ink tabular-nums">{formatShortDate(invoice.eInvoiceDate || getTodayIso())}</strong></p>
                 <p className="break-all font-mono text-[10.5px] text-ink-secondary">
                   IRN: {invoice.eInvoiceIrn}
                 </p>

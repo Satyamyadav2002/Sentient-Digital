@@ -21,10 +21,17 @@ import {
   RiskFlag,
   ValidationCheck,
 } from "./types";
-import { csvEscape, formatINR, formatShortDate } from "./format";
+import { csvEscape, formatINR, formatShortDate, getTodayIso } from "./format";
 
+export { getTodayIso };
 export const DEMO_TODAY = "2026-12-26";
 export const DEMO_NOW_ISO = "2026-12-26T21:00:00+05:30";
+
+function utcDayNumber(iso: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((iso || "").trim());
+  if (!m) return NaN;
+  return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+}
 
 export const GSTIN_REGEX =
   /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -133,6 +140,10 @@ export interface DashboardMetrics {
   cashPosition: number;
   payablesDueWeek: number;
   payablesDueCount: number;
+  payablesOverdueAmount: number;
+  payablesOverdueCount: number;
+  payablesDue7dAmount: number;
+  payablesDue7dCount: number;
   overdueAr: number;
   overdueArCount: number;
   apCount: number;
@@ -158,17 +169,33 @@ export function computeDashboardMetrics(state: {
   const collected = state.arInvoices.reduce((s, i) => s + i.paidAmount, 0);
   const paidOut = state.apInvoices
     .filter((i) => i.status === "Paid")
-    .reduce((s, i) => s + i.totalAmount, 0);
+    .reduce(
+      (s, i) =>
+        s +
+        (i.payments.length > 0
+          ? i.payments.reduce((ps, p) => ps + p.amount, 0)
+          : i.totalAmount),
+      0
+    );
   const reimbursed = state.expenses
     .filter((e) => e.status === "Reimbursed")
     .reduce((s, e) => s + e.amount, 0);
   const cashPosition = state.settings.baseCashBalance + collected - paidOut - reimbursed;
 
-  const dueSoon = state.apInvoices
-    .filter((i) => i.status !== "Paid" && i.status !== "Rejected")
-    .filter((i) => Boolean(i.dueDate) && daysBetween(DEMO_TODAY, i.dueDate) <= 7);
-  const payablesDueWeek = dueSoon.reduce((s, i) => s + i.totalAmount, 0);
-  const payablesDueCount = dueSoon.length;
+  const openAp = state.apInvoices.filter(
+    (i) => i.status !== "Paid" && i.status !== "Rejected" && Boolean(i.dueDate)
+  );
+  const overdueAp = openAp.filter((i) => daysBetween(DEMO_TODAY, i.dueDate) < 0);
+  const due7dOnlyAp = openAp.filter((i) => {
+    const d = daysBetween(DEMO_TODAY, i.dueDate);
+    return d >= 0 && d <= 7;
+  });
+  const payablesOverdueAmount = overdueAp.reduce((s, i) => s + i.totalAmount, 0);
+  const payablesOverdueCount = overdueAp.length;
+  const payablesDue7dAmount = due7dOnlyAp.reduce((s, i) => s + i.totalAmount, 0);
+  const payablesDue7dCount = due7dOnlyAp.length;
+  const payablesDueWeek = payablesOverdueAmount + payablesDue7dAmount;
+  const payablesDueCount = payablesOverdueCount + payablesDue7dCount;
 
   const overdueArList = state.arInvoices.filter(
     (i) => i.status !== "Paid" && i.daysOverdue > 0
@@ -211,6 +238,10 @@ export function computeDashboardMetrics(state: {
     cashPosition,
     payablesDueWeek,
     payablesDueCount,
+    payablesOverdueAmount,
+    payablesOverdueCount,
+    payablesDue7dAmount,
+    payablesDue7dCount,
     overdueAr,
     overdueArCount,
     apCount: state.apInvoices.length,
@@ -599,6 +630,38 @@ export const SIMULATED_VENDOR_TEMPLATES: VendorTemplate[] = [
 
 export type MisPeriod = "month" | "quarter" | "fy";
 
+export interface GstSummary {
+  outputGst: number;
+  eligibleItc: number;
+  heldItc: number;
+  blockedItc: number;
+  totalItc: number;
+  netGstPayable: number;
+  rows: Gstr2bRow[];
+}
+
+/**
+ * Single source of truth for GST across Landing, /compliance, /reports (Month/Quarter/FY) & Copilot.
+ * Net GST Payable = Output GST − Eligible ITC ONLY. Held & Blocked ITC are never subtracted.
+ */
+export function computeGstSummary(
+  apInvoices: ApInvoice[],
+  arInvoices: ArInvoice[]
+): GstSummary {
+  const gstr2b = computeGstr2bStatus(apInvoices);
+  const outputGst = arInvoices.reduce((s, i) => s + i.cgst + i.sgst, 0);
+  const netGstPayable = Math.max(0, outputGst - gstr2b.eligibleItc);
+  return {
+    outputGst,
+    eligibleItc: gstr2b.eligibleItc,
+    heldItc: gstr2b.heldItc,
+    blockedItc: gstr2b.blockedItc,
+    totalItc: gstr2b.totalItc,
+    netGstPayable,
+    rows: gstr2b.rows,
+  };
+}
+
 export function computeMisSummary(
   misSeries: MonthlyMisPoint[],
   apInvoices: ApInvoice[],
@@ -612,22 +675,22 @@ export function computeMisSummary(
   const baseRevenue = sliced.reduce((s, p) => s + p.revenue, 0);
   const baseCogs = sliced.reduce((s, p) => s + p.cogs, 0);
   const baseOpex = sliced.reduce((s, p) => s + p.opex, 0);
-  const baseOutputGst = sliced.reduce((s, p) => s + p.outputGst, 0);
-  const baseInputGst = sliced.reduce((s, p) => s + p.inputGst, 0);
 
   // Live adjustments from user actions on AP/AR/Expenses
   const liveCollected = arInvoices.reduce((s, i) => s + i.paidAmount, 0);
   const livePaidAp = apInvoices
     .filter((i) => i.status === "Paid")
-    .reduce((s, i) => s + i.totalAmount, 0);
+    .reduce(
+      (s, i) =>
+        s +
+        (i.payments.length > 0
+          ? i.payments.reduce((ps, p) => ps + p.amount, 0)
+          : i.totalAmount),
+      0
+    );
   const liveReimbursed = expenses
     .filter((e) => e.status === "Reimbursed" || e.status === "Approved")
     .reduce((s, e) => s + e.amount, 0);
-
-  const liveInputCredit = apInvoices
-    .filter((i) => i.status !== "Rejected")
-    .reduce((s, i) => s + i.cgst + i.sgst + i.igst, 0);
-  const liveOutputTax = arInvoices.reduce((s, i) => s + i.cgst + i.sgst, 0);
 
   const revenue = baseRevenue + Math.round(liveCollected * 0.12);
   const cogs = baseCogs + Math.round(livePaidAp * 0.08);
@@ -636,9 +699,11 @@ export function computeMisSummary(
   const netProfit = grossProfit - opex;
   const marginPct = revenue > 0 ? (netProfit / revenue) * 100 : 0;
 
-  const outputGst = period === "month" ? liveOutputTax : baseOutputGst + Math.round(liveOutputTax * 0.15);
-  const inputGst = period === "month" ? liveInputCredit : baseInputGst + Math.round(liveInputCredit * 0.15);
-  const netGstPayable = Math.max(0, outputGst - inputGst);
+  // Single GST source of truth across Month, Quarter, FY, Landing & /compliance
+  const gst = computeGstSummary(apInvoices, arInvoices);
+  const outputGst = gst.outputGst;
+  const inputGst = gst.eligibleItc;
+  const netGstPayable = gst.netGstPayable;
 
   const categoryTotals: Record<string, number> = {};
   for (const inv of apInvoices) {
@@ -664,6 +729,10 @@ export function computeMisSummary(
     marginPct,
     outputGst,
     inputGst,
+    eligibleItc: gst.eligibleItc,
+    heldItc: gst.heldItc,
+    blockedItc: gst.blockedItc,
+    totalItc: gst.totalItc,
     netGstPayable,
     categoryData,
   };
@@ -991,10 +1060,62 @@ const TDS_RULES: Record<
   },
 };
 
-export function computeTdsRegister(invoices: ApInvoice[]) {
+function sectionForCategory(category: ApCategory): string {
+  switch (category) {
+    case "Rent":
+      return "194I(b)";
+    case "Logistics":
+      return "194C";
+    case "Professional Services":
+      return "194J";
+    case "Software":
+      return "194J (tech)";
+    case "Raw Material":
+      return "194Q/194C";
+    case "Utilities":
+      return "194C";
+  }
+}
+
+export function computeTdsRegister(
+  invoices: ApInvoice[],
+  paymentRuns: PaymentRun[] = []
+) {
+  // Build lookup of latest payment-run TDS decision per invoiceId (paymentRuns is newest-first)
+  const runTdsMap = new Map<
+    string,
+    { runNo: string; status: PaymentRun["status"]; ratePct: number; tdsAmount: number; netAmount: number }
+  >();
+  for (const run of paymentRuns) {
+    for (const item of run.items) {
+      if (!runTdsMap.has(item.invoiceId)) {
+        runTdsMap.set(item.invoiceId, {
+          runNo: run.runNo,
+          status: run.status,
+          ratePct: item.tdsRatePct,
+          tdsAmount: item.tdsAmount,
+          netAmount: item.netAmount,
+        });
+      }
+    }
+  }
+
   const rows: TdsRow[] = invoices
     .filter((i) => i.status !== "Rejected")
     .map((inv) => {
+      const fromRun = runTdsMap.get(inv.id);
+      if (fromRun) {
+        const applied = fromRun.ratePct > 0 && fromRun.tdsAmount > 0;
+        return {
+          invoice: inv,
+          section: applied ? sectionForCategory(inv.category) : "No TDS (run)",
+          ratePct: fromRun.ratePct,
+          tdsAmount: fromRun.tdsAmount,
+          netPayable: fromRun.netAmount,
+          note: `Applied in ${fromRun.runNo} (${fromRun.status})`,
+        };
+      }
+
       const rule = TDS_RULES[inv.category];
       const applies = rule.ratePct > 0 && inv.taxableAmount >= rule.threshold;
       const tdsAmount = applies
@@ -1272,53 +1393,72 @@ export function computeCashflowForecast(
   const recurringInflow = Math.round(((lastMis?.inflow ?? 2400000) * 0.55) / 4.33);
   const recurringOutflow = Math.round(((lastMis?.outflow ?? 1800000) * 0.65) / 4.33);
 
-  const startMs = new Date(`${DEMO_TODAY}T00:00:00+05:30`).getTime();
+  const startDay = utcDayNumber(DEMO_TODAY);
   const points: ForecastWeekPoint[] = [];
   let running = openingCash;
   let lowestCashBalance = openingCash;
   let lowestCashWeek = "Wk 1";
 
+  // Pre-compute deterministic integer day buckets once so slider resets reproduce exact baseline
+  const arBuckets = state.arInvoices
+    .filter((ar) => ar.status !== "Paid")
+    .map((ar) => {
+      const dueDay = utcDayNumber(ar.dueDate);
+      const baseDay = Number.isNaN(dueDay) || dueDay < startDay ? startDay + 7 : dueDay;
+      return {
+        amount: Math.max(0, Math.round(ar.totalAmount - ar.paidAmount)),
+        shiftedDay: baseDay + Math.round(collectionDelayDays),
+      };
+    });
+
+  const apBuckets = state.apInvoices
+    .filter((ap) => ap.status !== "Paid" && ap.status !== "Rejected")
+    .map((ap) => {
+      const refDate = ap.scheduledDate || ap.dueDate || DEMO_TODAY;
+      const dueDay = utcDayNumber(refDate);
+      const baseDay = Number.isNaN(dueDay) || dueDay < startDay ? startDay + 2 : dueDay;
+      return {
+        amount: Math.round(ap.totalAmount),
+        shiftedDay: baseDay + Math.round(paymentDelayDays),
+      };
+    });
+
+  const pendingExpTotal = Math.round(
+    state.expenses
+      .filter((e) => e.status === "Pending Approval" || e.status === "Approved")
+      .reduce((s, e) => s + e.amount, 0)
+  );
+
   for (let w = 0; w < 13; w++) {
-    const wkStart = startMs + w * 7 * 86400000;
-    const wkEnd = wkStart + 7 * 86400000;
-    const d = new Date(wkStart);
-    const dateLabel = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+    const wkStartDay = startDay + w * 7;
+    const wkEndDay = wkStartDay + 7;
+    const d = new Date(wkStartDay * 86400000);
+    const dateLabel = d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      timeZone: "UTC",
+    });
 
     let inflow = recurringInflow;
     let outflow = recurringOutflow;
 
-    // Open AR inflows shifted by collectionDelayDays
-    for (const ar of state.arInvoices) {
-      if (ar.status === "Paid") continue;
-      const bal = Math.max(0, ar.totalAmount - ar.paidAmount);
-      const dueMs = new Date(`${ar.dueDate}T00:00:00+05:30`).getTime();
-      const baseMs = Number.isNaN(dueMs) || dueMs < startMs ? startMs + 7 * 86400000 : dueMs;
-      const shifted = baseMs + collectionDelayDays * 86400000;
-      if (shifted >= wkStart && shifted < wkEnd) {
-        inflow += bal;
+    for (const ar of arBuckets) {
+      if (ar.shiftedDay >= wkStartDay && ar.shiftedDay < wkEndDay) {
+        inflow += ar.amount;
       }
     }
 
-    // Open AP outflows shifted by paymentDelayDays
-    for (const ap of state.apInvoices) {
-      if (ap.status === "Paid" || ap.status === "Rejected") continue;
-      const refDate = ap.scheduledDate || ap.dueDate || DEMO_TODAY;
-      const dueMs = new Date(`${refDate}T00:00:00+05:30`).getTime();
-      const baseMs = Number.isNaN(dueMs) || dueMs < startMs ? startMs + 2 * 86400000 : dueMs;
-      const shifted = baseMs + paymentDelayDays * 86400000;
-      if (shifted >= wkStart && shifted < wkEnd) {
-        outflow += ap.totalAmount;
+    for (const ap of apBuckets) {
+      if (ap.shiftedDay >= wkStartDay && ap.shiftedDay < wkEndDay) {
+        outflow += ap.amount;
       }
     }
 
-    // Pending/approved expenses hit weeks 1–2
     if (w === 1) {
-      outflow += state.expenses
-        .filter((e) => e.status === "Pending Approval" || e.status === "Approved")
-        .reduce((s, e) => s + e.amount, 0);
+      outflow += pendingExpTotal;
     }
 
-    const net = inflow - outflow;
+    const net = Math.round(inflow - outflow);
     running = Math.round(running + net);
     const label = `Wk ${w + 1}`;
     if (w === 0 || running < lowestCashBalance) {
@@ -1332,7 +1472,7 @@ export function computeCashflowForecast(
       dateLabel,
       inflow: Math.round(inflow),
       outflow: Math.round(outflow),
-      net: Math.round(net),
+      net,
       closingCash: running,
     });
   }
@@ -1702,7 +1842,7 @@ export function generateMockIrn(invoiceNo: string, gstin: string): {
     hash += acc.toString(16).padStart(8, "0");
   }
   const ackNo = `1126${String(Math.abs(acc) % 10000000000).padStart(10, "0")}`;
-  return { irn: hash.slice(0, 64), ackNo, date: DEMO_TODAY };
+  return { irn: hash.slice(0, 64), ackNo, date: getTodayIso() };
 }
 
 export function generateMockEwayBill(
@@ -1714,7 +1854,8 @@ export function generateMockEwayBill(
     num = (num * 31 + invoiceNo.charCodeAt(i)) % 9000000000;
   }
   const days = Math.max(1, Math.ceil((distanceKm || 100) / 200));
-  const validMs = new Date(`${DEMO_TODAY}T23:59:00+05:30`).getTime() + days * 86400000;
+  const todayIso = getTodayIso();
+  const validMs = new Date(`${todayIso}T23:59:00`).getTime() + days * 86400000;
   return {
     number: `281${String(100000000 + (num % 899999999))}`,
     validUntil: new Date(validMs).toISOString().slice(0, 10),
@@ -1956,7 +2097,7 @@ export function buildMisCsv(
   const lines = [
     `Company,${csvEscape(companyName)}`,
     `Period,${csvEscape(period.toUpperCase())}`,
-    `Generated,${DEMO_TODAY}`,
+    `Generated,${getTodayIso()}`,
     "",
     "P&L Summary,Amount (INR)",
     `Revenue,${summary.revenue}`,
@@ -1966,10 +2107,12 @@ export function buildMisCsv(
     `Net Profit,${summary.netProfit}`,
     `Net Margin %,${summary.marginPct.toFixed(1)}%`,
     "",
-    "GST Summary,Amount (INR)",
+    "GST Summary (Single Source of Truth),Amount (INR)",
     `Output GST,${summary.outputGst}`,
-    `Input Tax Credit,${summary.inputGst}`,
-    `Net GST Payable,${summary.netGstPayable}`,
+    `Eligible ITC,${summary.eligibleItc}`,
+    `Held ITC,${summary.heldItc}`,
+    `Blocked ITC,${summary.blockedItc}`,
+    `Net GST Payable (Output - Eligible ITC),${summary.netGstPayable}`,
     "",
     "Month,Revenue,COGS,Opex,Inflow,Outflow",
     ...summary.sliced.map((p) =>

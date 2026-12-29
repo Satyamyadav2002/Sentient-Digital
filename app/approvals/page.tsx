@@ -39,11 +39,13 @@ export default function ApprovalsPage() {
   const bulkApproveAp = useFinanceStore((s) => s.bulkApproveAp);
   const rejectApInvoice = useFinanceStore((s) => s.rejectApInvoice);
   const approveExpense = useFinanceStore((s) => s.approveExpense);
+  const bulkApproveExpenses = useFinanceStore((s) => s.bulkApproveExpenses);
   const rejectExpense = useFinanceStore((s) => s.rejectExpense);
   const approvePaymentRun = useFinanceStore((s) => s.approvePaymentRun);
   const rejectPaymentRun = useFinanceStore((s) => s.rejectPaymentRun);
 
   const [selectedApIds, setSelectedApIds] = useState<string[]>([]);
+  const [selectedExpIds, setSelectedExpIds] = useState<string[]>([]);
   const [actionItem, setActionItem] = useState<{
     item: UnifiedItem;
     mode: "approve" | "reject";
@@ -123,6 +125,36 @@ export default function ApprovalsPage() {
     setComment("");
   };
 
+  const selectableApIds = useMemo(
+    () => items.filter((i) => i.kind === "AP").map((i) => i.id),
+    [items]
+  );
+  const selectableExpIds = useMemo(
+    () => items.filter((i) => i.kind === "Expense").map((i) => i.id),
+    [items]
+  );
+  const totalSelected = selectedApIds.length + selectedExpIds.length;
+  const allSelectableCount = selectableApIds.length + selectableExpIds.length;
+  const allSelected =
+    allSelectableCount > 0 && totalSelected === allSelectableCount;
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedApIds([]);
+      setSelectedExpIds([]);
+    } else {
+      setSelectedApIds(selectableApIds);
+      setSelectedExpIds(selectableExpIds);
+    }
+  };
+
+  const handleBulkApprove = () => {
+    if (selectedApIds.length > 0) bulkApproveAp(selectedApIds);
+    if (selectedExpIds.length > 0) bulkApproveExpenses(selectedExpIds);
+    setSelectedApIds([]);
+    setSelectedExpIds([]);
+  };
+
   return (
     <AppShell>
       <PageHeader
@@ -131,17 +163,19 @@ export default function ApprovalsPage() {
         italicAccent="inbox."
         description={`Rules: ≤₹${settings.autoApproveThreshold.toLocaleString("en-IN")} Auto · ≤₹${settings.managerThreshold.toLocaleString("en-IN")} Manager · above goes to Finance Head.`}
         actions={
-          selectedApIds.length > 0 ? (
+          totalSelected > 0 ? (
             <Button
               variant="success"
               size="sm"
               leftIcon={<CheckCheck className="h-4 w-4" />}
-              onClick={() => {
-                bulkApproveAp(selectedApIds);
-                setSelectedApIds([]);
-              }}
+              onClick={handleBulkApprove}
             >
-              Bulk approve AP ({selectedApIds.length})
+              Bulk approve ({totalSelected})
+              {selectedApIds.length > 0 && selectedExpIds.length > 0
+                ? ` · ${selectedApIds.length} AP, ${selectedExpIds.length} Exp`
+                : selectedExpIds.length > 0
+                ? " Expenses"
+                : " AP"}
             </Button>
           ) : undefined
         }
@@ -169,6 +203,35 @@ export default function ApprovalsPage() {
         />
       ) : (
         <div className="space-y-3">
+          {allSelectableCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-hairline bg-canvas px-4 py-2 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-ink-secondary">
+                <input
+                  type="checkbox"
+                  aria-label="Select all AP invoices and expenses"
+                  checked={allSelected}
+                  onChange={toggleSelectAll}
+                  className="h-4 w-4 rounded border-hairline-strong accent-emerald-700"
+                />
+                <span>
+                  Select all AP &amp; expenses ({selectableApIds.length} AP ·{" "}
+                  {selectableExpIds.length} Exp)
+                </span>
+              </label>
+              {totalSelected > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedApIds([]);
+                    setSelectedExpIds([]);
+                  }}
+                  className="font-semibold text-muted hover:text-ink"
+                >
+                  Clear selection
+                </button>
+              )}
+            </div>
+          )}
           {items.map((item) => {
             const slaRed = item.hours > 48;
             return (
@@ -177,18 +240,30 @@ export default function ApprovalsPage() {
                 className="flex flex-col gap-3 rounded-[16px] border border-hairline bg-surface p-4 transition-colors hover:border-hairline-strong sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  {item.kind === "AP" && (
+                  {(item.kind === "AP" || item.kind === "Expense") && (
                     <input
                       type="checkbox"
                       aria-label={`Select ${item.title}`}
-                      checked={selectedApIds.includes(item.id)}
-                      onChange={() =>
-                        setSelectedApIds((prev) =>
-                          prev.includes(item.id)
-                            ? prev.filter((x) => x !== item.id)
-                            : [...prev, item.id]
-                        )
+                      checked={
+                        item.kind === "AP"
+                          ? selectedApIds.includes(item.id)
+                          : selectedExpIds.includes(item.id)
                       }
+                      onChange={() => {
+                        if (item.kind === "AP") {
+                          setSelectedApIds((prev) =>
+                            prev.includes(item.id)
+                              ? prev.filter((x) => x !== item.id)
+                              : [...prev, item.id]
+                          );
+                        } else {
+                          setSelectedExpIds((prev) =>
+                            prev.includes(item.id)
+                              ? prev.filter((x) => x !== item.id)
+                              : [...prev, item.id]
+                          );
+                        }
+                      }}
                       className="mt-1 h-4 w-4 rounded border-hairline-strong accent-emerald-700"
                     />
                   )}
