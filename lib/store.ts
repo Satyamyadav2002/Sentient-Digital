@@ -1049,7 +1049,15 @@ export const useFinanceStore = create<FinanceStore>()(
     }),
     {
       name: STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() =>
+        typeof window !== "undefined"
+          ? window.localStorage
+          : {
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            }
+      ),
       partialize: (state) => ({
         apInvoices: state.apInvoices,
         arInvoices: state.arInvoices,
