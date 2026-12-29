@@ -1,0 +1,550 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Plus,
+  Download,
+  Send,
+  IndianRupee,
+  Mail,
+  MessageSquare,
+} from "lucide-react";
+import { useFinanceStore } from "@/lib/store";
+import {
+  buildArCsv,
+  calculateGst,
+  computeArAging,
+  generateReminderDraft,
+} from "@/lib/finance";
+import { ArInvoice } from "@/lib/types";
+import { arStatusTone } from "@/lib/ui";
+import { downloadFile, formatINR, formatRelativeTime, formatShortDate } from "@/lib/format";
+import { Button } from "@/components/atoms/Button";
+import { Badge } from "@/components/atoms/Badge";
+import { Amount } from "@/components/atoms/Amount";
+import { Input } from "@/components/atoms/Input";
+import { Select } from "@/components/atoms/Select";
+import { Modal } from "@/components/atoms/Modal";
+import { SearchBar } from "@/components/molecules/SearchBar";
+import { FilterBar } from "@/components/molecules/FilterBar";
+import { EmptyState } from "@/components/molecules/EmptyState";
+import { cn } from "@/lib/cn";
+
+export function ReceivablesTable() {
+  const arInvoices = useFinanceStore((s) => s.arInvoices);
+  const settings = useFinanceStore((s) => s.settings);
+  const globalSearch = useFinanceStore((s) => s.globalSearch);
+  const addArInvoice = useFinanceStore((s) => s.addArInvoice);
+  const sendArReminder = useFinanceStore((s) => s.sendArReminder);
+  const recordArPayment = useFinanceStore((s) => s.recordArPayment);
+  const pushToast = useFinanceStore((s) => s.pushToast);
+
+  const [localSearch, setLocalSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+
+  // Modals
+  const [reminderTarget, setReminderTarget] = useState<ArInvoice | null>(null);
+  const [reminderChannel, setReminderChannel] = useState<"Email" | "WhatsApp">("Email");
+  const [paymentTarget, setPaymentTarget] = useState<ArInvoice | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"NEFT" | "RTGS" | "IMPS" | "UPI">("NEFT");
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    customer: "",
+    customerEmail: "",
+    customerPhone: "+91 98200 12345",
+    gstin: "27AABCC1122K1Z4",
+    description: "Finance automation SaaS retainer",
+    taxableAmount: "120000",
+    gstRate: "18",
+    dueDate: "2027-01-25",
+  });
+
+  const aging = useMemo(() => computeArAging(arInvoices), [arInvoices]);
+  const query = (localSearch || globalSearch).trim().toLowerCase();
+
+  const filtered = useMemo(() => {
+    return arInvoices
+      .filter((i) => (statusFilter === "All" ? true : i.status === statusFilter))
+      .filter((i) =>
+        query
+          ? i.customer.toLowerCase().includes(query) ||
+            i.invoiceNo.toLowerCase().includes(query) ||
+            i.description.toLowerCase().includes(query)
+          : true
+      );
+  }, [arInvoices, statusFilter, query]);
+
+  const draft = reminderTarget
+    ? generateReminderDraft(
+        reminderTarget,
+        reminderChannel,
+        settings.reminderTone,
+        settings.companyName
+      )
+    : null;
+
+  const liveTaxable = Number(form.taxableAmount) || 0;
+  const liveGstRate = Number(form.gstRate) || 18;
+  const liveGst = calculateGst(liveTaxable, liveGstRate);
+
+  const handleExport = () => {
+    downloadFile(
+      "sentient-receivables.csv",
+      buildArCsv(filtered),
+      "text/csv;charset=utf-8"
+    );
+    pushToast({
+      title: "CSV exported",
+      description: `${filtered.length} customer invoices downloaded`,
+      tone: "info",
+    });
+  };
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.customer.trim() || liveTaxable <= 0) {
+      pushToast({
+        title: "Incomplete invoice",
+        description: "Enter customer name and taxable amount.",
+        tone: "warning",
+      });
+      return;
+    }
+    addArInvoice({
+      customer: form.customer.trim(),
+      customerEmail: form.customerEmail || "accounts@client-demo.in",
+      customerPhone: form.customerPhone || "+91 98200 12345",
+      gstin: form.gstin || "27AABCC1122K1Z4",
+      description: form.description || "Professional services",
+      taxableAmount: liveTaxable,
+      gstRate: liveGstRate,
+      dueDate: form.dueDate,
+    });
+    setCreateOpen(false);
+    setForm({ ...form, customer: "", customerEmail: "" });
+  };
+
+  const bucketColors = [
+    "border-success-border bg-gradient-to-br from-success-soft/80 to-teal-soft/55",
+    "border-cyan-border bg-gradient-to-br from-cyan-soft/80 to-accent-soft/45",
+    "border-warning-border bg-gradient-to-br from-warning-soft/85 to-rose-soft/40",
+    "border-rose-border bg-gradient-to-br from-rose-soft/85 to-danger-soft/55",
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Aging buckets */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {aging.map((b, i) => (
+          <div
+            key={b.key}
+            className={cn(
+              "rounded-[18px] border p-4 shadow-xs transition-transform hover:-translate-y-0.5",
+              bucketColors[i]
+            )}
+          >
+            <p className="text-xs font-medium text-ink-secondary">{b.label}</p>
+            <p className="mt-1 text-xl font-semibold text-ink tabular-nums">
+              {formatINR(b.amount)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {b.count} open {b.count === 1 ? "invoice" : "invoices"}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {/* Controls */}
+      <div className="flex flex-col gap-3 rounded-card border border-hairline bg-surface p-4 card-bevel sm:p-5">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <SearchBar
+            value={localSearch}
+            onChange={setLocalSearch}
+            placeholder="Search customer, invoice #, description…"
+            className="w-full md:max-w-sm"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Download className="h-4 w-4" />}
+              onClick={handleExport}
+            >
+              Export CSV
+            </Button>
+            <Button
+              size="sm"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => setCreateOpen(true)}
+            >
+              Create invoice
+            </Button>
+          </div>
+        </div>
+        <FilterBar
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={["All", "Overdue", "Partially Paid", "Sent", "Paid"].map(
+            (s) => ({
+              value: s,
+              label: s,
+              count:
+                s === "All"
+                  ? arInvoices.length
+                  : arInvoices.filter((i) => i.status === s).length,
+            })
+          )}
+        />
+      </div>
+
+      {/* Table */}
+      <div className="overflow-hidden rounded-card border border-hairline bg-surface card-bevel">
+        {filtered.length === 0 ? (
+          <div className="p-8">
+            <EmptyState
+              title="No receivables match your filter"
+              description="Clear the filter or create a new customer invoice."
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[920px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-hairline bg-canvas/80 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  <th className="px-4 py-3">Customer / Invoice</th>
+                  <th className="px-4 py-3">Issued / Due</th>
+                  <th className="px-4 py-3 text-right">Invoice Total</th>
+                  <th className="px-4 py-3 text-right">Balance Due</th>
+                  <th className="px-4 py-3 text-center">Overdue</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Last Reminder</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((inv) => {
+                  const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+                  return (
+                    <tr
+                      key={inv.id}
+                      className="border-b border-hairline/80 transition-colors hover:bg-surface-hover"
+                    >
+                      <td className="px-4 py-3.5">
+                        <p className="font-medium text-ink">{inv.customer}</p>
+                        <p className="mt-0.5 text-xs text-muted tabular-nums">
+                          {inv.invoiceNo} · {inv.description}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-ink-secondary whitespace-nowrap tabular-nums">
+                        <div>{formatShortDate(inv.issueDate)}</div>
+                        <div className="text-muted">
+                          Due {formatShortDate(inv.dueDate)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Amount value={inv.totalAmount} className="text-sm text-ink-secondary" />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Amount
+                          value={balance}
+                          className="text-sm font-semibold text-ink"
+                        />
+                      </td>
+                      <td className="px-4 py-3.5 text-center text-xs tabular-nums">
+                        {inv.daysOverdue > 0 && inv.status !== "Paid" ? (
+                          <Badge tone={inv.daysOverdue > 30 ? "danger" : "warning"}>
+                            {inv.daysOverdue}d
+                          </Badge>
+                        ) : (
+                          <span className="text-subtle">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge tone={arStatusTone(inv.status)} dot>
+                          {inv.status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-muted whitespace-nowrap">
+                        {inv.lastReminderSent ? (
+                          <span>
+                            {inv.lastReminderChannel} ·{" "}
+                            {formatRelativeTime(inv.lastReminderSent)}
+                          </span>
+                        ) : (
+                          <span className="text-subtle">Not sent</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        {inv.status !== "Paid" ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setReminderTarget(inv);
+                                setReminderChannel("Email");
+                              }}
+                              leftIcon={<Send className="h-3 w-3" />}
+                            >
+                              Remind
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="success"
+                              onClick={() => {
+                                setPaymentTarget(inv);
+                                setPaymentAmount(String(balance));
+                              }}
+                              leftIcon={<IndianRupee className="h-3 w-3" />}
+                            >
+                              Collect
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-medium text-success-dark">
+                            Settled
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Send Reminder Modal */}
+      <Modal
+        open={Boolean(reminderTarget)}
+        onClose={() => setReminderTarget(null)}
+        title="Send payment reminder"
+        description={
+          reminderTarget
+            ? `Drafted message (${settings.reminderTone} tone) for ${reminderTarget.customer}.`
+            : undefined
+        }
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReminderTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (reminderTarget) {
+                  sendArReminder(reminderTarget.id, reminderChannel);
+                  setReminderTarget(null);
+                }
+              }}
+              leftIcon={<Send className="h-3.5 w-3.5" />}
+            >
+              Send via {reminderChannel}
+            </Button>
+          </>
+        }
+      >
+        {reminderTarget && draft && (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant={reminderChannel === "Email" ? "primary" : "secondary"}
+                leftIcon={<Mail className="h-3.5 w-3.5" />}
+                onClick={() => setReminderChannel("Email")}
+              >
+                Email
+              </Button>
+              <Button
+                size="sm"
+                variant={reminderChannel === "WhatsApp" ? "primary" : "secondary"}
+                leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
+                onClick={() => setReminderChannel("WhatsApp")}
+              >
+                WhatsApp
+              </Button>
+            </div>
+            <div className="rounded-[14px] border border-hairline bg-canvas p-4 space-y-2">
+              <p className="text-xs text-muted">
+                To:{" "}
+                <span className="font-medium text-ink">
+                  {reminderChannel === "Email"
+                    ? reminderTarget.customerEmail
+                    : reminderTarget.customerPhone}
+                </span>
+              </p>
+              {draft.subject && (
+                <p className="text-xs text-muted">
+                  Subject:{" "}
+                  <span className="font-semibold text-ink">{draft.subject}</span>
+                </p>
+              )}
+              <pre className="whitespace-pre-wrap pt-2 font-sans text-sm leading-relaxed text-ink-secondary">
+                {draft.body}
+              </pre>
+            </div>
+            <p className="text-[11px] text-subtle">
+              Simulated send: updates last-reminder timestamp and activity feed immediately.
+            </p>
+          </div>
+        )}
+      </Modal>
+
+      {/* Record Payment Modal */}
+      <Modal
+        open={Boolean(paymentTarget)}
+        onClose={() => setPaymentTarget(null)}
+        title="Record customer payment"
+        description={
+          paymentTarget
+            ? `Balance due on ${paymentTarget.invoiceNo}: ${formatINR(
+                Math.max(0, paymentTarget.totalAmount - paymentTarget.paidAmount)
+              )}`
+            : undefined
+        }
+        maxWidth="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPaymentTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="success"
+              onClick={() => {
+                if (paymentTarget) {
+                  recordArPayment(
+                    paymentTarget.id,
+                    Number(paymentAmount) || 0,
+                    paymentMethod
+                  );
+                  setPaymentTarget(null);
+                }
+              }}
+            >
+              Record payment
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            label="Amount received (₹)"
+            type="number"
+            min={1}
+            value={paymentAmount}
+            onChange={(e) => setPaymentAmount(e.target.value)}
+          />
+          <Select
+            label="Payment mode"
+            value={paymentMethod}
+            onChange={(e) =>
+              setPaymentMethod(e.target.value as "NEFT" | "RTGS" | "IMPS" | "UPI")
+            }
+            options={[
+              { value: "NEFT", label: "NEFT" },
+              { value: "RTGS", label: "RTGS" },
+              { value: "IMPS", label: "IMPS" },
+              { value: "UPI", label: "UPI" },
+            ]}
+          />
+        </div>
+      </Modal>
+
+      {/* Create Customer Invoice Modal */}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Create customer invoice"
+        description="Auto-assigns sequential invoice number (SD/26-27/xxx) and computes GST."
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="create-ar-form">
+              Issue invoice
+            </Button>
+          </>
+        }
+      >
+        <form id="create-ar-form" onSubmit={handleCreate} className="space-y-3.5">
+          <Input
+            label="Customer name"
+            required
+            value={form.customer}
+            onChange={(e) => setForm({ ...form, customer: e.target.value })}
+            placeholder="e.g. Meridian Labs Pvt. Ltd."
+          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Email"
+              type="email"
+              value={form.customerEmail}
+              onChange={(e) =>
+                setForm({ ...form, customerEmail: e.target.value })
+              }
+              placeholder="accounts@meridian.in"
+            />
+            <Input
+              label="GSTIN"
+              value={form.gstin}
+              onChange={(e) =>
+                setForm({ ...form, gstin: e.target.value.toUpperCase() })
+              }
+            />
+          </div>
+          <Input
+            label="Description"
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Input
+              label="Taxable amount (₹)"
+              type="number"
+              min={1}
+              required
+              value={form.taxableAmount}
+              onChange={(e) =>
+                setForm({ ...form, taxableAmount: e.target.value })
+              }
+            />
+            <Select
+              label="GST rate"
+              value={form.gstRate}
+              onChange={(e) => setForm({ ...form, gstRate: e.target.value })}
+              options={[
+                { value: "5", label: "5%" },
+                { value: "12", label: "12%" },
+                { value: "18", label: "18%" },
+                { value: "28", label: "28%" },
+              ]}
+            />
+            <Input
+              label="Due date"
+              type="date"
+              value={form.dueDate}
+              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+            />
+          </div>
+          <div className="rounded-[14px] border border-hairline bg-canvas p-3.5 text-xs space-y-1">
+            <div className="flex justify-between text-muted">
+              <span>CGST ({liveGstRate / 2}%) + SGST ({liveGstRate / 2}%)</span>
+              <span className="tabular-nums">
+                {formatINR(liveGst.cgst + liveGst.sgst)}
+              </span>
+            </div>
+            <div className="flex justify-between text-sm font-semibold text-ink pt-1 border-t border-hairline">
+              <span>Total Receivable</span>
+              <span className="tabular-nums">{formatINR(liveGst.totalAmount)}</span>
+            </div>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

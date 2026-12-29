@@ -1,0 +1,1070 @@
+"use client";
+
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import {
+  ActivityEvent,
+  ApCategory,
+  ApInvoice,
+  ArInvoice,
+  ExpenseCategory,
+  ExpenseClaim,
+  FinanceSettings,
+  FinanceStateData,
+  ToastMessage,
+} from "./types";
+import { createInitialSeedState } from "./seed";
+import {
+  calculateGst,
+  DEMO_TODAY,
+  EXPENSE_POLICY_LIMITS,
+  getApprovalLevel,
+  runAutoMatchSimulation,
+  runInvoiceValidation,
+} from "./finance";
+import { formatINR, formatShortDate } from "./format";
+
+export const STORAGE_KEY = "sd-finance-demo-v1";
+
+function uid(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export interface FinanceStore extends FinanceStateData {
+  toasts: ToastMessage[];
+  globalSearch: string;
+  hydrated: boolean;
+  setHydrated: (v: boolean) => void;
+  setGlobalSearch: (q: string) => void;
+  pushToast: (toast: Omit<ToastMessage, "id">) => void;
+  dismissToast: (id: string) => void;
+
+  // AP actions
+  addApInvoice: (input: {
+    invoiceNo: string;
+    vendor: string;
+    vendorEmail: string;
+    gstin: string;
+    category: ApCategory;
+    taxableAmount: number;
+    gstRate: number;
+    issueDate: string;
+    dueDate: string;
+    poNumber: string;
+    poMatched: boolean;
+    confidence: number;
+    lineDescription: string;
+  }) => ApInvoice;
+  approveApInvoice: (id: string, note?: string) => void;
+  bulkApproveAp: (ids: string[]) => void;
+  rejectApInvoice: (id: string, reason?: string) => void;
+  scheduleApInvoice: (id: string, scheduledDate: string) => void;
+  markApPaid: (id: string, method?: "NEFT" | "RTGS" | "IMPS" | "UPI") => void;
+
+  // AR actions
+  addArInvoice: (input: {
+    customer: string;
+    customerEmail: string;
+    customerPhone: string;
+    gstin: string;
+    description: string;
+    taxableAmount: number;
+    gstRate: number;
+    dueDate: string;
+  }) => ArInvoice;
+  sendArReminder: (id: string, channel: "Email" | "WhatsApp") => void;
+  recordArPayment: (
+    id: string,
+    amount: number,
+    method?: "NEFT" | "RTGS" | "IMPS" | "UPI"
+  ) => void;
+
+  // Recon actions
+  acceptReconMatch: (matchId: string) => void;
+  rejectReconMatch: (matchId: string) => void;
+  createBookEntryForUnmatched: (bankLineId: string, category?: string) => void;
+  runAutoMatch: () => { matched: number; suggested: number; unmatched: number };
+
+  // Expense actions
+  addExpenseClaim: (input: {
+    employee: string;
+    role: string;
+    department: string;
+    category: ExpenseCategory;
+    description: string;
+    amount: number;
+    receiptAttached: boolean;
+    date: string;
+  }) => ExpenseClaim;
+  approveExpense: (id: string, comment?: string) => void;
+  rejectExpense: (id: string, comment?: string) => void;
+  reimburseExpense: (id: string) => void;
+
+  // Settings
+  updateSettings: (patch: Partial<FinanceSettings>) => void;
+  resetDemoData: () => void;
+}
+
+const seed = createInitialSeedState();
+
+export const useFinanceStore = create<FinanceStore>()(
+  persist(
+    (set, get) => ({
+      ...seed,
+      toasts: [],
+      globalSearch: "",
+      hydrated: false,
+
+      setHydrated: (v) => set({ hydrated: v }),
+      setGlobalSearch: (q) => set({ globalSearch: q }),
+
+      pushToast: (toast) => {
+        const id = uid("toast");
+        set((s) => ({ toasts: [...s.toasts.slice(-3), { ...toast, id }] }));
+        if (typeof window !== "undefined") {
+          window.setTimeout(() => {
+            get().dismissToast(id);
+          }, 4200);
+        }
+      },
+
+      dismissToast: (id) =>
+        set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+      addApInvoice: (input) => {
+        const state = get();
+        const gst = calculateGst(input.taxableAmount, input.gstRate);
+        const approvalLevel = getApprovalLevel(gst.totalAmount, state.settings);
+        const existingNos = state.apInvoices.map((i) => i.invoiceNo);
+        const validationChecks = runInvoiceValidation({
+          invoiceNo: input.invoiceNo,
+          gstin: input.gstin,
+          taxableAmount: input.taxableAmount,
+          cgst: gst.cgst,
+          sgst: gst.sgst,
+          igst: gst.igst,
+          totalAmount: gst.totalAmount,
+          issueDate: input.issueDate,
+          dueDate: input.dueDate,
+          existingInvoiceNos: existingNos,
+        });
+        const allValid = validationChecks.every((c) => c.passed);
+        const autoApprove =
+          state.settings.autoApproveSmallInvoices &&
+          approvalLevel === "Auto" &&
+          allValid;
+
+        const id = `ap-${Math.floor(200 + Math.random() * 799)}`;
+        const invoice: ApInvoice = {
+          id,
+          invoiceNo: input.invoiceNo,
+          vendor: input.vendor,
+          vendorEmail: input.vendorEmail,
+          gstin: input.gstin.toUpperCase(),
+          issueDate: input.issueDate,
+          dueDate: input.dueDate,
+          category: input.category,
+          taxableAmount: input.taxableAmount,
+          cgst: gst.cgst,
+          sgst: gst.sgst,
+          igst: gst.igst,
+          totalAmount: gst.totalAmount,
+          gstRate: input.gstRate,
+          poNumber: input.poNumber,
+          poMatched: input.poMatched,
+          status: autoApprove ? "Approved" : "Pending Approval",
+          approvalLevel,
+          confidence: input.confidence,
+          lineItems: [
+            {
+              id: uid("li"),
+              description: input.lineDescription,
+              poQty: 1,
+              grnQty: 1,
+              invQty: 1,
+              poRate: input.taxableAmount,
+              invRate: input.taxableAmount,
+              status: input.poMatched ? "matched" : "mismatch",
+              note: input.poMatched
+                ? undefined
+                : "PO variance detected during simulated 3-way check",
+            },
+          ],
+          validationChecks,
+          payments: [],
+          fieldConfidence: {
+            vendor: Math.min(99, input.confidence + 1),
+            gstin: validationChecks[0].passed ? 98 : 78,
+            invoiceNo: input.confidence,
+            taxableAmount: Math.max(82, input.confidence - 1),
+            dueDate: Math.max(80, input.confidence - 3),
+            poNumber: input.poMatched ? 96 : 81,
+          },
+          timeline: [
+            {
+              id: uid("tl"),
+              timestamp: nowIso(),
+              actor: "AI Capture Engine",
+              action: "Extracted vendor invoice",
+              detail: `${input.confidence}% confidence · ${
+                allValid ? "All checks passed" : "Check validation warnings"
+              }`,
+              tone: allValid ? "accent" : "warning",
+            },
+            {
+              id: uid("tl"),
+              timestamp: nowIso(),
+              actor: "Approval Router",
+              action: autoApprove
+                ? "Auto-approved under policy threshold"
+                : `Routed to ${approvalLevel}`,
+              tone: autoApprove ? "success" : "warning",
+            },
+          ],
+        };
+
+        const activity: ActivityEvent = {
+          id: uid("act"),
+          timestamp: nowIso(),
+          title: `Vendor invoice captured — ${input.vendor}`,
+          description: `${input.invoiceNo} · ${formatINR(gst.totalAmount)} (${
+            autoApprove ? "Auto-approved" : approvalLevel
+          })`,
+          module: "AP",
+          tone: autoApprove ? "success" : "accent",
+          href: `/invoices/${id}`,
+        };
+
+        set((s) => ({
+          apInvoices: [invoice, ...s.apInvoices],
+          activities: [activity, ...s.activities.slice(0, 19)],
+          lastUpdated: nowIso(),
+        }));
+
+        get().pushToast({
+          title: autoApprove ? "Invoice captured & auto-approved" : "Invoice captured",
+          description: `${input.vendor} · ${formatINR(gst.totalAmount)}`,
+          tone: autoApprove ? "success" : "info",
+        });
+
+        return invoice;
+      },
+
+      approveApInvoice: (id, note) => {
+        const inv = get().apInvoices.find((i) => i.id === id);
+        if (!inv) return;
+        const activity: ActivityEvent = {
+          id: uid("act"),
+          timestamp: nowIso(),
+          title: `Approved payable — ${inv.vendor}`,
+          description: `${inv.invoiceNo} · ${formatINR(inv.totalAmount)}`,
+          module: "AP",
+          tone: "success",
+          href: `/invoices/${id}`,
+        };
+        set((s) => ({
+          apInvoices: s.apInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  status: "Approved",
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Finance Reviewer",
+                      action: "Approved invoice",
+                      detail: note,
+                      tone: "success",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [activity, ...s.activities.slice(0, 19)],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Invoice approved",
+          description: `${inv.vendor} (${formatINR(inv.totalAmount)})`,
+          tone: "success",
+        });
+      },
+
+      bulkApproveAp: (ids) => {
+        if (!ids.length) return;
+        const eligible = get().apInvoices.filter(
+          (i) =>
+            ids.includes(i.id) &&
+            (i.status === "Pending Approval" ||
+              i.status === "Captured" ||
+              i.status === "Overdue")
+        );
+        if (!eligible.length) return;
+        const idSet = new Set(eligible.map((e) => e.id));
+        const total = eligible.reduce((s, e) => s + e.totalAmount, 0);
+        set((s) => ({
+          apInvoices: s.apInvoices.map((i) =>
+            idSet.has(i.id)
+              ? {
+                  ...i,
+                  status: "Approved",
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Finance Reviewer",
+                      action: "Approved via bulk action",
+                      tone: "success",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Bulk approved ${eligible.length} invoices`,
+              description: `Total value ${formatINR(total)} ready for payout`,
+              module: "AP",
+              tone: "success",
+              href: "/payables",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `${eligible.length} invoices approved`,
+          description: `Combined value ${formatINR(total)}`,
+          tone: "success",
+        });
+      },
+
+      rejectApInvoice: (id, reason) => {
+        const inv = get().apInvoices.find((i) => i.id === id);
+        if (!inv) return;
+        set((s) => ({
+          apInvoices: s.apInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  status: "Rejected",
+                  rejectReason: reason || "Disputed / held by reviewer",
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Finance Reviewer",
+                      action: "Rejected invoice",
+                      detail: reason || "Returned to vendor for clarification",
+                      tone: "danger",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Rejected payable — ${inv.vendor}`,
+              description: reason || `${inv.invoiceNo} returned to vendor`,
+              module: "AP",
+              tone: "danger",
+              href: `/invoices/${id}`,
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Invoice rejected",
+          description: `${inv.invoiceNo} moved to Rejected`,
+          tone: "danger",
+        });
+      },
+
+      scheduleApInvoice: (id, scheduledDate) => {
+        const inv = get().apInvoices.find((i) => i.id === id);
+        if (!inv) return;
+        set((s) => ({
+          apInvoices: s.apInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  status: "Scheduled",
+                  scheduledDate,
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Treasury Desk",
+                      action: `Scheduled payment for ${formatShortDate(scheduledDate)}`,
+                      tone: "accent",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Payment scheduled — ${inv.vendor}`,
+              description: `${formatINR(inv.totalAmount)} queued for ${formatShortDate(scheduledDate)}`,
+              module: "AP",
+              tone: "accent",
+              href: `/invoices/${id}`,
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Payment scheduled",
+          description: `${inv.vendor} on ${formatShortDate(scheduledDate)}`,
+          tone: "info",
+        });
+      },
+
+      markApPaid: (id, method = "NEFT") => {
+        const inv = get().apInvoices.find((i) => i.id === id);
+        if (!inv || inv.status === "Paid") return;
+        const ref = `UTR26${Math.floor(100000000 + Math.random() * 899999999)}`;
+        set((s) => ({
+          apInvoices: s.apInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  status: "Paid",
+                  paidDate: DEMO_TODAY,
+                  payments: [
+                    ...i.payments,
+                    {
+                      id: uid("pay"),
+                      date: DEMO_TODAY,
+                      amount: i.totalAmount,
+                      method,
+                      reference: ref,
+                    },
+                  ],
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Treasury Desk",
+                      action: `Paid via ${method} (${ref})`,
+                      tone: "success",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Paid vendor — ${inv.vendor}`,
+              description: `${formatINR(inv.totalAmount)} via ${method} · ${ref}`,
+              module: "AP",
+              tone: "success",
+              href: `/invoices/${id}`,
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Marked as paid",
+          description: `${formatINR(inv.totalAmount)} settled via ${method}`,
+          tone: "success",
+        });
+      },
+
+      addArInvoice: (input) => {
+        const state = get();
+        const nextNum = 171 + state.arInvoices.length;
+        const invoiceNo = `SD/26-27/${nextNum}`;
+        const id = `ar-${nextNum}`;
+        const gst = calculateGst(input.taxableAmount, input.gstRate);
+        const invoice: ArInvoice = {
+          id,
+          invoiceNo,
+          customer: input.customer,
+          customerEmail: input.customerEmail,
+          customerPhone: input.customerPhone,
+          gstin: input.gstin.toUpperCase(),
+          issueDate: DEMO_TODAY,
+          dueDate: input.dueDate,
+          description: input.description,
+          taxableAmount: input.taxableAmount,
+          cgst: gst.cgst,
+          sgst: gst.sgst,
+          totalAmount: gst.totalAmount,
+          paidAmount: 0,
+          gstRate: input.gstRate,
+          daysOverdue: 0,
+          status: "Sent",
+          payments: [],
+          timeline: [
+            {
+              id: uid("tl"),
+              timestamp: nowIso(),
+              actor: "Billing Engine",
+              action: `Created & sent ${invoiceNo}`,
+              detail: `GST ${input.gstRate}% applied · Due ${formatShortDate(input.dueDate)}`,
+              tone: "accent",
+            },
+          ],
+        };
+        set((s) => ({
+          arInvoices: [invoice, ...s.arInvoices],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Customer invoice created — ${input.customer}`,
+              description: `${invoiceNo} · ${formatINR(gst.totalAmount)}`,
+              module: "AR",
+              tone: "accent",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: `Invoice ${invoiceNo} created`,
+          description: `${input.customer} · ${formatINR(gst.totalAmount)}`,
+          tone: "success",
+        });
+        return invoice;
+      },
+
+      sendArReminder: (id, channel) => {
+        const inv = get().arInvoices.find((i) => i.id === id);
+        if (!inv) return;
+        const ts = nowIso();
+        set((s) => ({
+          arInvoices: s.arInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  lastReminderSent: ts,
+                  lastReminderChannel: channel,
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: ts,
+                      actor: "Collections Agent",
+                      action: `${channel} reminder sent`,
+                      detail: `To ${channel === "Email" ? i.customerEmail : i.customerPhone}`,
+                      tone: "warning",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: ts,
+              title: `${channel} reminder sent — ${inv.customer}`,
+              description: `${inv.invoiceNo} · Balance ${formatINR(inv.totalAmount - inv.paidAmount)}`,
+              module: "AR",
+              tone: "accent",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: ts,
+        }));
+        get().pushToast({
+          title: `${channel} reminder sent`,
+          description: `Sent to ${inv.customer} (simulated)`,
+          tone: "success",
+        });
+      },
+
+      recordArPayment: (id, amount, method = "NEFT") => {
+        const inv = get().arInvoices.find((i) => i.id === id);
+        if (!inv || amount <= 0) return;
+        const newPaid = Math.min(inv.totalAmount, inv.paidAmount + Math.round(amount));
+        const isFullyPaid = newPaid >= inv.totalAmount;
+        const ref = `${method}26${Math.floor(100000000 + Math.random() * 899999999)}`;
+        set((s) => ({
+          arInvoices: s.arInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  paidAmount: newPaid,
+                  status: isFullyPaid ? "Paid" : "Partially Paid",
+                  daysOverdue: isFullyPaid ? 0 : i.daysOverdue,
+                  payments: [
+                    ...i.payments,
+                    {
+                      id: uid("cpay"),
+                      date: DEMO_TODAY,
+                      amount: Math.round(amount),
+                      method,
+                      reference: ref,
+                    },
+                  ],
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: nowIso(),
+                      actor: "Collections Desk",
+                      action: `Recorded receipt ${formatINR(amount)} (${method})`,
+                      detail: ref,
+                      tone: "success",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: isFullyPaid
+                ? `Invoice paid — ${inv.customer}`
+                : `Partial payment — ${inv.customer}`,
+              description: `${formatINR(amount)} received against ${inv.invoiceNo}`,
+              module: "AR",
+              tone: "success",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: isFullyPaid ? "Invoice fully paid" : "Payment recorded",
+          description: `${formatINR(amount)} from ${inv.customer}`,
+          tone: "success",
+        });
+      },
+
+      acceptReconMatch: (matchId) => {
+        const match = get().reconMatches.find((m) => m.id === matchId);
+        if (!match) return;
+        const bank = get().bankLines.find((b) => b.id === match.bankLineId);
+        set((s) => ({
+          reconMatches: s.reconMatches.map((m) =>
+            m.id === matchId ? { ...m, status: "accepted", confidence: Math.max(m.confidence, 95) } : m
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: "Reconciliation match accepted",
+              description: bank ? `${bank.description} (${formatINR(bank.amount)})` : matchId,
+              module: "Recon",
+              tone: "success",
+              href: "/reconciliation",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Match accepted",
+          description: bank ? `${bank.description} reconciled` : undefined,
+          tone: "success",
+        });
+      },
+
+      rejectReconMatch: (matchId) => {
+        const match = get().reconMatches.find((m) => m.id === matchId);
+        if (!match) return;
+        set((s) => ({
+          reconMatches: s.reconMatches.map((m) =>
+            m.id === matchId
+              ? {
+                  ...m,
+                  status: "unmatched",
+                  bookEntryId: null,
+                  confidence: 0,
+                  reason: "Suggestion rejected by reviewer — create manual entry",
+                }
+              : m
+          ),
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Suggestion rejected",
+          description: "Item moved back to unmatched queue",
+          tone: "warning",
+        });
+      },
+
+      createBookEntryForUnmatched: (bankLineId, category = "Bank Charges") => {
+        const bank = get().bankLines.find((b) => b.id === bankLineId);
+        if (!bank) return;
+        const entryId = uid("br-man");
+        set((s) => ({
+          bookEntries: [
+            {
+              id: entryId,
+              date: bank.date,
+              party: bank.description,
+              reference: bank.reference,
+              category: bank.type === "credit" ? "Unidentified Receipt" : category,
+              amount: bank.amount,
+              type: bank.type,
+            },
+            ...s.bookEntries,
+          ],
+          reconMatches: s.reconMatches.map((m) =>
+            m.bankLineId === bankLineId
+              ? {
+                  ...m,
+                  bookEntryId: entryId,
+                  confidence: 100,
+                  status: "accepted",
+                  reason: "Journal entry posted & reconciled manually",
+                }
+              : m
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: "Manual book entry created",
+              description: `${bank.description} · ${formatINR(bank.amount)}`,
+              module: "Recon",
+              tone: "accent",
+              href: "/reconciliation",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Book entry created & matched",
+          description: `${formatINR(bank.amount)} reconciled`,
+          tone: "success",
+        });
+      },
+
+      runAutoMatch: () => {
+        const state = get();
+        const updated = runAutoMatchSimulation(
+          state.bankLines,
+          state.bookEntries,
+          state.reconMatches
+        );
+        const matched = updated.filter(
+          (m) => m.status === "auto-matched" || m.status === "accepted"
+        ).length;
+        const suggested = updated.filter((m) => m.status === "suggested").length;
+        const unmatched = updated.filter((m) => m.status === "unmatched").length;
+        set((s) => ({
+          reconMatches: updated,
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: "Auto-match re-run complete",
+              description: `${matched} matched · ${suggested} suggested · ${unmatched} unmatched`,
+              module: "Recon",
+              tone: "accent",
+              href: "/reconciliation",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Auto-match complete",
+          description: `${matched} matched, ${suggested} suggested, ${unmatched} open`,
+          tone: "info",
+        });
+        return { matched, suggested, unmatched };
+      },
+
+      addExpenseClaim: (input) => {
+        const state = get();
+        const policyLimit = EXPENSE_POLICY_LIMITS[input.category];
+        const withinPolicy = input.amount <= policyLimit && input.receiptAttached;
+        const approvalLevel = getApprovalLevel(input.amount, state.settings);
+        const autoApprove =
+          state.settings.autoApproveSmallInvoices &&
+          approvalLevel === "Auto" &&
+          withinPolicy;
+
+        const claim: ExpenseClaim = {
+          id: uid("exp"),
+          ...input,
+          policyLimit,
+          withinPolicy,
+          status: autoApprove ? "Approved" : "Pending Approval",
+          approvalLevel,
+          timeline: [
+            {
+              id: uid("et"),
+              timestamp: nowIso(),
+              actor: input.employee,
+              action: "Submitted expense claim",
+              detail: withinPolicy
+                ? "Passes policy check"
+                : !input.receiptAttached
+                ? "Missing receipt attachment"
+                : `Exceeds ₹${policyLimit.toLocaleString("en-IN")} category limit`,
+              tone: withinPolicy ? "accent" : "warning",
+            },
+          ],
+        };
+
+        set((s) => ({
+          expenses: [claim, ...s.expenses],
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Expense claim — ${input.employee}`,
+              description: `${input.category} · ${formatINR(input.amount)}`,
+              module: "Expenses",
+              tone: withinPolicy ? "accent" : "warning",
+              href: "/expenses",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: autoApprove ? "Claim auto-approved" : "Expense claim submitted",
+          description: `${input.employee} · ${formatINR(input.amount)}`,
+          tone: withinPolicy ? "success" : "warning",
+        });
+        return claim;
+      },
+
+      approveExpense: (id, comment) => {
+        const claim = get().expenses.find((e) => e.id === id);
+        if (!claim) return;
+        set((s) => ({
+          expenses: s.expenses.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  status: "Approved",
+                  comment: comment ?? e.comment,
+                  timeline: [
+                    ...e.timeline,
+                    {
+                      id: uid("et"),
+                      timestamp: nowIso(),
+                      actor: "Finance Reviewer",
+                      action: "Approved claim",
+                      detail: comment,
+                      tone: "success",
+                    },
+                  ],
+                }
+              : e
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Expense approved — ${claim.employee}`,
+              description: `${formatINR(claim.amount)} · ${claim.category}`,
+              module: "Expenses",
+              tone: "success",
+              href: "/expenses",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Expense approved",
+          description: `${claim.employee} · ${formatINR(claim.amount)}`,
+          tone: "success",
+        });
+      },
+
+      rejectExpense: (id, comment) => {
+        const claim = get().expenses.find((e) => e.id === id);
+        if (!claim) return;
+        set((s) => ({
+          expenses: s.expenses.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  status: "Rejected",
+                  comment: comment || "Returned for policy compliance",
+                  timeline: [
+                    ...e.timeline,
+                    {
+                      id: uid("et"),
+                      timestamp: nowIso(),
+                      actor: "Finance Reviewer",
+                      action: "Rejected claim",
+                      detail: comment,
+                      tone: "danger",
+                    },
+                  ],
+                }
+              : e
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Expense rejected — ${claim.employee}`,
+              description: comment || `${claim.category} policy exception`,
+              module: "Expenses",
+              tone: "danger",
+              href: "/expenses",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Expense rejected",
+          description: `${claim.employee}'s claim returned`,
+          tone: "danger",
+        });
+      },
+
+      reimburseExpense: (id) => {
+        const claim = get().expenses.find((e) => e.id === id);
+        if (!claim) return;
+        set((s) => ({
+          expenses: s.expenses.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  status: "Reimbursed",
+                  timeline: [
+                    ...e.timeline,
+                    {
+                      id: uid("et"),
+                      timestamp: nowIso(),
+                      actor: "Payroll Desk",
+                      action: "Reimbursed to employee bank account",
+                      tone: "success",
+                    },
+                  ],
+                }
+              : e
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: nowIso(),
+              title: `Expense reimbursed — ${claim.employee}`,
+              description: `${formatINR(claim.amount)} transferred`,
+              module: "Expenses",
+              tone: "success",
+              href: "/expenses",
+            },
+            ...s.activities.slice(0, 19),
+          ],
+          lastUpdated: nowIso(),
+        }));
+        get().pushToast({
+          title: "Reimbursed",
+          description: `${formatINR(claim.amount)} credited to ${claim.employee}`,
+          tone: "success",
+        });
+      },
+
+      updateSettings: (patch) => {
+        set((s) => {
+          const nextSettings = { ...s.settings, ...patch };
+          // Recompute approval level for pending items when thresholds change
+          const updatedAp = s.apInvoices.map((inv) =>
+            inv.status === "Pending Approval" || inv.status === "Captured"
+              ? {
+                  ...inv,
+                  approvalLevel: getApprovalLevel(inv.totalAmount, nextSettings),
+                }
+              : inv
+          );
+          const updatedExp = s.expenses.map((exp) =>
+            exp.status === "Pending Approval"
+              ? {
+                  ...exp,
+                  approvalLevel: getApprovalLevel(exp.amount, nextSettings),
+                }
+              : exp
+          );
+          return {
+            settings: nextSettings,
+            apInvoices: updatedAp,
+            expenses: updatedExp,
+            activities: [
+              {
+                id: uid("act"),
+                timestamp: nowIso(),
+                title: "Workspace settings updated",
+                description: `Thresholds & preferences saved for ${nextSettings.companyName}`,
+                module: "Settings",
+                tone: "accent",
+                href: "/settings",
+              },
+              ...s.activities.slice(0, 19),
+            ],
+            lastUpdated: nowIso(),
+          };
+        });
+        get().pushToast({
+          title: "Settings saved",
+          description: "Changes applied across workspace",
+          tone: "success",
+        });
+      },
+
+      resetDemoData: () => {
+        const fresh = createInitialSeedState();
+        set({
+          ...fresh,
+          globalSearch: "",
+          toasts: [],
+        });
+        get().pushToast({
+          title: "Demo data restored",
+          description: "All seed invoices, matches & settings reset",
+          tone: "info",
+        });
+      },
+    }),
+    {
+      name: STORAGE_KEY,
+      storage: createJSONStorage(() => localStorage),
+      partialize: (state) => ({
+        apInvoices: state.apInvoices,
+        arInvoices: state.arInvoices,
+        bankLines: state.bankLines,
+        bookEntries: state.bookEntries,
+        reconMatches: state.reconMatches,
+        expenses: state.expenses,
+        misSeries: state.misSeries,
+        activities: state.activities,
+        settings: state.settings,
+        lastUpdated: state.lastUpdated,
+      }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHydrated(true);
+      },
+    }
+  )
+);
