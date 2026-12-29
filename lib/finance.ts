@@ -64,11 +64,60 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 ];
 
 export function calculateGst(taxableAmount: number, gstRate: number) {
-  const halfRate = gstRate / 2;
-  const cgst = Math.round((taxableAmount * halfRate) / 100);
-  const sgst = Math.round((taxableAmount * halfRate) / 100);
-  const totalAmount = Math.round(taxableAmount + cgst + sgst);
+  const totalGst = Math.round((taxableAmount * gstRate) / 100);
+  const cgst = Math.floor(totalGst / 2);
+  const sgst = totalGst - cgst;
+  const totalAmount = Math.round(taxableAmount + totalGst);
   return { cgst, sgst, igst: 0, totalAmount };
+}
+
+export function getArOverdueDays(
+  inv: Pick<ArInvoice, "dueDate" | "status">
+): number {
+  if (inv.status === "Paid" || inv.status === "Draft" || !inv.dueDate) return 0;
+  const todayDay = utcDayNumber(getTodayIso());
+  const dueDay = utcDayNumber(inv.dueDate);
+  if (Number.isNaN(todayDay) || Number.isNaN(dueDay)) return 0;
+  return Math.max(0, todayDay - dueDay);
+}
+
+export function findDuplicateApInvoice(
+  existing: ApInvoice[],
+  candidate: {
+    vendor: string;
+    invoiceNo: string;
+    taxableAmount: number;
+    issueDate: string;
+  }
+): { match: ApInvoice; reason: string } | null {
+  const normVendor = candidate.vendor.trim().toLowerCase();
+  const normInvNo = candidate.invoiceNo.trim().toLowerCase();
+  const normAmt = Math.round(candidate.taxableAmount);
+  const normDate = (candidate.issueDate || "").trim();
+
+  if (!normVendor) return null;
+
+  for (const inv of existing) {
+    if (inv.vendor.trim().toLowerCase() !== normVendor) continue;
+    if (normInvNo && inv.invoiceNo.trim().toLowerCase() === normInvNo) {
+      return {
+        match: inv,
+        reason: `Duplicate vendor + invoice number (${inv.vendor} · ${inv.invoiceNo})`,
+      };
+    }
+    if (
+      normAmt > 0 &&
+      Math.round(inv.taxableAmount) === normAmt &&
+      normDate &&
+      (inv.issueDate || "").trim() === normDate
+    ) {
+      return {
+        match: inv,
+        reason: `Duplicate vendor + amount + date (${inv.vendor} · ${formatINR(normAmt)} · ${normDate})`,
+      };
+    }
+  }
+  return null;
 }
 
 export function getApprovalLevel(
@@ -144,6 +193,8 @@ export interface DashboardMetrics {
   payablesOverdueCount: number;
   payablesDue7dAmount: number;
   payablesDue7dCount: number;
+  totalReceivables: number;
+  draftArCount: number;
   overdueAr: number;
   overdueArCount: number;
   apCount: number;
@@ -166,7 +217,9 @@ export function computeDashboardMetrics(state: {
   expenses: ExpenseClaim[];
   settings: Pick<FinanceSettings, "baseCashBalance">;
 }): DashboardMetrics {
-  const collected = state.arInvoices.reduce((s, i) => s + i.paidAmount, 0);
+  const activeAr = state.arInvoices.filter((i) => i.status !== "Draft");
+  const draftArCount = state.arInvoices.length - activeAr.length;
+  const collected = activeAr.reduce((s, i) => s + i.paidAmount, 0);
   const paidOut = state.apInvoices
     .filter((i) => i.status === "Paid")
     .reduce(
@@ -197,8 +250,12 @@ export function computeDashboardMetrics(state: {
   const payablesDueWeek = payablesOverdueAmount + payablesDue7dAmount;
   const payablesDueCount = payablesOverdueCount + payablesDue7dCount;
 
-  const overdueArList = state.arInvoices.filter(
-    (i) => i.status !== "Paid" && i.daysOverdue > 0
+  const totalReceivables = activeAr
+    .filter((i) => i.status !== "Paid")
+    .reduce((s, i) => s + Math.max(0, i.totalAmount - i.paidAmount), 0);
+
+  const overdueArList = activeAr.filter(
+    (i) => i.status !== "Paid" && getArOverdueDays(i) > 0
   );
   const overdueAr = overdueArList.reduce(
     (s, i) => s + Math.max(0, i.totalAmount - i.paidAmount),
@@ -242,11 +299,13 @@ export function computeDashboardMetrics(state: {
     payablesOverdueCount,
     payablesDue7dAmount,
     payablesDue7dCount,
+    totalReceivables,
+    draftArCount,
     overdueAr,
     overdueArCount,
     apCount: state.apInvoices.length,
     pendingApCount,
-    arCount: state.arInvoices.length,
+    arCount: activeAr.length,
     pendingExpenseCount,
     totalReconLines,
     matchedLines,
@@ -375,9 +434,9 @@ export function computeArAging(invoices: ArInvoice[]): AgingBucketSummary[] {
     { key: "60+", label: "60+ days", amount: 0, count: 0 },
   ];
   for (const inv of invoices) {
-    if (inv.status === "Paid") continue;
+    if (inv.status === "Paid" || inv.status === "Draft") continue;
     const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
-    const overdue = Math.max(0, daysBetween(inv.dueDate, DEMO_TODAY));
+    const overdue = getArOverdueDays(inv);
     const idx = overdue <= 0 ? 0 : overdue <= 30 ? 1 : overdue <= 60 ? 2 : 3;
     buckets[idx].amount += balance;
     buckets[idx].count += 1;
@@ -515,19 +574,30 @@ export function generateReminderDraft(
   invoice: ArInvoice,
   channel: "Email" | "WhatsApp",
   tone: FinanceSettings["reminderTone"],
-  companyName: string
+  companyName: string,
+  stage?: "day1" | "day7" | "day15"
 ): { subject?: string; body: string } {
   const balance = Math.max(0, invoice.totalAmount - invoice.paidAmount);
   const formattedBalance = formatINR(balance);
+  const overdueDays = getArOverdueDays(invoice);
   const overdueText =
-    invoice.daysOverdue > 0
-      ? `${invoice.daysOverdue} days past due (${formatShortDate(invoice.dueDate)})`
+    overdueDays > 0
+      ? `${overdueDays} days past due (${formatShortDate(invoice.dueDate)})`
       : `due on ${formatShortDate(invoice.dueDate)}`;
 
+  const effectiveStage =
+    stage ??
+    (overdueDays > 14 ? "day15" : overdueDays > 6 ? "day7" : "day1");
+
   if (channel === "WhatsApp") {
-    if (tone === "firm") {
+    if (effectiveStage === "day15") {
       return {
-        body: `Hi ${invoice.customer} team — gentle escalation from ${companyName}. Invoice ${invoice.invoiceNo} for ${formattedBalance} is ${overdueText}. Please share the payment UTR today so we can keep your account current. Thank you!`,
+        body: `Urgent escalation from ${companyName} (Day 15 notice): Invoice ${invoice.invoiceNo} for ${formattedBalance} is ${overdueText}. Please share the payment UTR or confirm a committed settlement date today to avoid account hold.`,
+      };
+    }
+    if (effectiveStage === "day7" || tone === "firm") {
+      return {
+        body: `Hi ${invoice.customer} team — Day 7 follow-up from ${companyName}. Invoice ${invoice.invoiceNo} for ${formattedBalance} is ${overdueText}. Kindly share the NEFT/RTGS UTR or expected release date today. Thank you!`,
       };
     }
     if (tone === "friendly") {
@@ -536,21 +606,25 @@ export function generateReminderDraft(
       };
     }
     return {
-      body: `Hello ${invoice.customer} team, this is a polite reminder from ${companyName} that invoice ${invoice.invoiceNo} for ${formattedBalance} is ${overdueText}. Kindly share the expected payment date at your convenience. Thanks!`,
+      body: `Hello ${invoice.customer} team, this is a polite Day 1 reminder from ${companyName} that invoice ${invoice.invoiceNo} for ${formattedBalance} is ${overdueText}. Kindly share the expected payment date at your convenience. Thanks!`,
     };
   }
 
   const subject =
-    tone === "firm"
-      ? `Action required: Overdue invoice ${invoice.invoiceNo} (${formattedBalance})`
-      : `Payment reminder: Invoice ${invoice.invoiceNo} from ${companyName}`;
+    effectiveStage === "day15"
+      ? `Final escalation (Day 15): Overdue invoice ${invoice.invoiceNo} (${formattedBalance})`
+      : effectiveStage === "day7" || tone === "firm"
+      ? `Action required (Day 7 follow-up): Overdue invoice ${invoice.invoiceNo} (${formattedBalance})`
+      : `Payment reminder (Day 1): Invoice ${invoice.invoiceNo} from ${companyName}`;
 
   const opening =
-    tone === "firm"
-      ? `We are following up regarding invoice ${invoice.invoiceNo}, which remains unpaid and is ${overdueText}.`
+    effectiveStage === "day15"
+      ? `Despite earlier reminders, invoice ${invoice.invoiceNo} remains unpaid and is ${overdueText}. Please treat this as a final escalation and confirm immediate settlement or a firm payment date.`
+      : effectiveStage === "day7" || tone === "firm"
+      ? `This is our Day 7 follow-up regarding invoice ${invoice.invoiceNo}, which remains unpaid and is ${overdueText}. Please share the expected payout schedule.`
       : tone === "friendly"
       ? `Hope your week is going well! Dropping a quick note on invoice ${invoice.invoiceNo}, which is ${overdueText}.`
-      : `I hope this message finds you well. This is a courteous reminder that invoice ${invoice.invoiceNo} is ${overdueText}.`;
+      : `I hope this message finds you well. This is a courteous Day 1 reminder that invoice ${invoice.invoiceNo} is ${overdueText}.`;
 
   const body = `Dear ${invoice.customer} Accounts Team,
 
@@ -649,7 +723,9 @@ export function computeGstSummary(
   arInvoices: ArInvoice[]
 ): GstSummary {
   const gstr2b = computeGstr2bStatus(apInvoices);
-  const outputGst = arInvoices.reduce((s, i) => s + i.cgst + i.sgst, 0);
+  const outputGst = arInvoices
+    .filter((i) => i.status !== "Draft")
+    .reduce((s, i) => s + i.cgst + i.sgst, 0);
   const netGstPayable = Math.max(0, outputGst - gstr2b.eligibleItc);
   return {
     outputGst,
@@ -676,8 +752,10 @@ export function computeMisSummary(
   const baseCogs = sliced.reduce((s, p) => s + p.cogs, 0);
   const baseOpex = sliced.reduce((s, p) => s + p.opex, 0);
 
-  // Live adjustments from user actions on AP/AR/Expenses
-  const liveCollected = arInvoices.reduce((s, i) => s + i.paidAmount, 0);
+  // Live adjustments from user actions on AP/AR/Expenses (exclude Draft AR)
+  const liveCollected = arInvoices
+    .filter((i) => i.status !== "Draft")
+    .reduce((s, i) => s + i.paidAmount, 0);
   const livePaidAp = apInvoices
     .filter((i) => i.status === "Paid")
     .reduce(
@@ -804,7 +882,7 @@ export function buildArCsv(invoices: ArInvoice[]): string {
       i.totalAmount,
       i.paidAmount,
       Math.max(0, i.totalAmount - i.paidAmount),
-      i.daysOverdue,
+      i.status === "Draft" ? 0 : getArOverdueDays(i),
       i.status,
       i.lastReminderSent ?? "",
     ]
@@ -933,7 +1011,13 @@ export function buildReconCsv(
 export interface Gstr2bRow {
   invoice: ApInvoice;
   itcAmount: number;
-  bucket: "eligible" | "blocked-gstin" | "hold-variance" | "hold-no-po";
+  bucket:
+    | "eligible"
+    | "blocked-gstin"
+    | "blocked-17-5"
+    | "hold-missing-2b"
+    | "hold-variance"
+    | "hold-no-po";
   reason: string;
   daysSinceIssue: number;
   rule37Risk: boolean;
@@ -959,6 +1043,26 @@ export function computeGstr2bStatus(invoices: ApInvoice[]) {
           reason: !inv.gstin.trim()
             ? "Missing GSTIN — ITC cannot be claimed"
             : "Invalid GSTIN format — verify before filing",
+          daysSinceIssue,
+          rule37Risk,
+        };
+      }
+      if (inv.category === "Utilities" && inv.taxableAmount < 10000) {
+        return {
+          invoice: inv,
+          itcAmount,
+          bucket: "blocked-17-5",
+          reason: "Blocked u/s 17(5) — mixed/non-business utility ITC excluded",
+          daysSinceIssue,
+          rule37Risk,
+        };
+      }
+      if (inv.invoiceNo === "FSH-CRM-118") {
+        return {
+          invoice: inv,
+          itcAmount,
+          bucket: "hold-missing-2b",
+          reason: "Missing in GSTR-2B — awaiting supplier GSTR-1 upload",
           daysSinceIssue,
           rule37Risk,
         };
@@ -1000,10 +1104,15 @@ export function computeGstr2bStatus(invoices: ApInvoice[]) {
     .filter((r) => r.bucket === "eligible")
     .reduce((s, r) => s + r.itcAmount, 0);
   const blockedItc = rows
-    .filter((r) => r.bucket === "blocked-gstin")
+    .filter((r) => r.bucket === "blocked-gstin" || r.bucket === "blocked-17-5")
     .reduce((s, r) => s + r.itcAmount, 0);
   const heldItc = rows
-    .filter((r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance")
+    .filter(
+      (r) =>
+        r.bucket === "hold-no-po" ||
+        r.bucket === "hold-variance" ||
+        r.bucket === "hold-missing-2b"
+    )
     .reduce((s, r) => s + r.itcAmount, 0);
 
   return { rows, totalItc, eligibleItc, blockedItc, heldItc };
@@ -1015,6 +1124,8 @@ export interface TdsRow {
   ratePct: number;
   tdsAmount: number;
   netPayable: number;
+  runNo?: string;
+  runStatus?: PaymentRun["status"];
   note: string;
 }
 
@@ -1111,7 +1222,9 @@ export function computeTdsRegister(
           section: applied ? sectionForCategory(inv.category) : "No TDS (run)",
           ratePct: fromRun.ratePct,
           tdsAmount: fromRun.tdsAmount,
-          netPayable: fromRun.netAmount,
+          netPayable: inv.totalAmount - fromRun.tdsAmount,
+          runNo: fromRun.runNo,
+          runStatus: fromRun.status,
           note: `Applied in ${fromRun.runNo} (${fromRun.status})`,
         };
       }
@@ -1149,6 +1262,7 @@ export function buildTdsCsv(rows: TdsRow[]): string {
     "TDS Rate %",
     "TDS Amount (INR)",
     "Net Payable (INR)",
+    "Run ID",
     "Note",
   ];
   const lines = rows.map((r) =>
@@ -1163,6 +1277,7 @@ export function buildTdsCsv(rows: TdsRow[]): string {
       r.ratePct,
       r.tdsAmount,
       r.netPayable,
+      r.runNo ?? "",
       r.note,
     ]
       .map(csvEscape)
@@ -1225,7 +1340,14 @@ export function deriveVendors(apInvoices: ApInvoice[]): VendorSummary[] {
       const totalBilled = active.reduce((s, i) => s + i.totalAmount, 0);
       const totalPaid = active
         .filter((i) => i.status === "Paid")
-        .reduce((s, i) => s + i.totalAmount, 0);
+        .reduce(
+          (s, i) =>
+            s +
+            (i.payments.length > 0
+              ? i.payments.reduce((ps, p) => ps + p.amount, 0)
+              : i.totalAmount),
+          0
+        );
       const outstanding = Math.max(0, totalBilled - totalPaid);
       const paidWithDates = active.filter((i) => i.status === "Paid" && i.paidDate && i.issueDate);
       const avgPaymentDays = paidWithDates.length
@@ -1312,12 +1434,13 @@ export function deriveCustomers(arInvoices: ArInvoice[]): CustomerSummary[] {
       const email = invoices.find((i) => i.customerEmail.trim())?.customerEmail ?? "";
       const phone = invoices.find((i) => i.customerPhone.trim())?.customerPhone ?? "";
       const gstinValid = Boolean(gstin) && validateGstin(gstin);
-      const totalBilled = invoices.reduce((s, i) => s + i.totalAmount, 0);
-      const totalPaid = invoices.reduce((s, i) => s + i.paidAmount, 0);
+      const active = invoices.filter((i) => i.status !== "Draft");
+      const totalBilled = active.reduce((s, i) => s + i.totalAmount, 0);
+      const totalPaid = active.reduce((s, i) => s + i.paidAmount, 0);
       const outstanding = Math.max(0, totalBilled - totalPaid);
       const maxDaysOverdue = Math.max(
         0,
-        ...invoices.filter((i) => i.status !== "Paid").map((i) => i.daysOverdue)
+        ...active.filter((i) => i.status !== "Paid").map((i) => getArOverdueDays(i))
       );
       const paidWithDates = invoices.filter((i) => i.payments.length > 0 && i.issueDate);
       const avgPaymentDays = paidWithDates.length
@@ -1393,7 +1516,7 @@ export function computeCashflowForecast(
   const recurringInflow = Math.round(((lastMis?.inflow ?? 2400000) * 0.55) / 4.33);
   const recurringOutflow = Math.round(((lastMis?.outflow ?? 1800000) * 0.65) / 4.33);
 
-  const startDay = utcDayNumber(DEMO_TODAY);
+  const startDay = utcDayNumber(getTodayIso());
   const points: ForecastWeekPoint[] = [];
   let running = openingCash;
   let lowestCashBalance = openingCash;
@@ -1401,7 +1524,7 @@ export function computeCashflowForecast(
 
   // Pre-compute deterministic integer day buckets once so slider resets reproduce exact baseline
   const arBuckets = state.arInvoices
-    .filter((ar) => ar.status !== "Paid")
+    .filter((ar) => ar.status !== "Paid" && ar.status !== "Draft")
     .map((ar) => {
       const dueDay = utcDayNumber(ar.dueDate);
       const baseDay = Number.isNaN(dueDay) || dueDay < startDay ? startDay + 7 : dueDay;
@@ -1414,7 +1537,7 @@ export function computeCashflowForecast(
   const apBuckets = state.apInvoices
     .filter((ap) => ap.status !== "Paid" && ap.status !== "Rejected")
     .map((ap) => {
-      const refDate = ap.scheduledDate || ap.dueDate || DEMO_TODAY;
+      const refDate = ap.scheduledDate || ap.dueDate || getTodayIso();
       const dueDay = utcDayNumber(refDate);
       const baseDay = Number.isNaN(dueDay) || dueDay < startDay ? startDay + 2 : dueDay;
       return {
@@ -1545,15 +1668,16 @@ export function computeSmartAlerts(
 ): SmartAlert[] {
   const alerts: SmartAlert[] = [];
 
-  // Overdue AR > 30 days
+  // Overdue AR > 30 days (exclude Draft)
   for (const ar of state.arInvoices) {
-    if (ar.status !== "Paid" && ar.daysOverdue > 30) {
+    const overdue = getArOverdueDays(ar);
+    if (ar.status !== "Paid" && ar.status !== "Draft" && overdue > 30) {
       alerts.push({
         id: `al-ar-${ar.id}`,
         severity: "danger",
         category: "AR",
         title: `Overdue AR (>30d): ${ar.customer}`,
-        detail: `${ar.invoiceNo} · ${formatINR(ar.totalAmount - ar.paidAmount)} (${ar.daysOverdue}d overdue)`,
+        detail: `${ar.invoiceNo} · ${formatINR(ar.totalAmount - ar.paidAmount)} (${overdue}d overdue)`,
         href: `/customers/${slugifyParty(ar.customer)}`,
       });
     }
@@ -1806,7 +1930,9 @@ export function computeCustomerScore(invoices: ArInvoice[]): {
   let score = 95;
   const maxOverdue = Math.max(
     0,
-    ...invoices.filter((i) => i.status !== "Paid").map((i) => i.daysOverdue)
+    ...invoices
+      .filter((i) => i.status !== "Paid" && i.status !== "Draft")
+      .map((i) => getArOverdueDays(i))
   );
   if (maxOverdue > 60) score -= 45;
   else if (maxOverdue > 30) score -= 28;

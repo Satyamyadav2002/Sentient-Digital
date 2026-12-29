@@ -10,7 +10,7 @@ import { Amount } from "@/components/atoms/Amount";
 import { Button } from "@/components/atoms/Button";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { useFinanceStore } from "@/lib/store";
-import { deriveCustomers } from "@/lib/finance";
+import { deriveCustomers, getArOverdueDays } from "@/lib/finance";
 import { arStatusTone } from "@/lib/ui";
 import { formatRelativeTime, formatShortDate } from "@/lib/format";
 
@@ -141,6 +141,7 @@ export default function CustomerDetailPage() {
                     <tbody className="divide-y divide-hairline/80">
                       {customer.invoices.map((inv) => {
                         const bal = Math.max(0, inv.totalAmount - inv.paidAmount);
+                        const overdueDays = getArOverdueDays(inv);
                         return (
                           <tr key={inv.id} className="hover:bg-surface-hover">
                             <td className="px-4 py-3">
@@ -149,9 +150,9 @@ export default function CustomerDetailPage() {
                             </td>
                             <td className="px-4 py-3 text-xs tabular-nums text-muted">
                               <div>{formatShortDate(inv.dueDate)}</div>
-                              {inv.daysOverdue > 0 && inv.status !== "Paid" && (
+                              {overdueDays > 0 && inv.status !== "Paid" && inv.status !== "Draft" && (
                                 <span className="font-semibold text-clay">
-                                  {inv.daysOverdue}d overdue
+                                  {overdueDays}d overdue
                                 </span>
                               )}
                             </td>

@@ -60,7 +60,15 @@ export function ComplianceHub() {
     if (itcFilter === "all") return gst.rows;
     if (itcFilter === "held") {
       return gst.rows.filter(
-        (r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance"
+        (r) =>
+          r.bucket === "hold-no-po" ||
+          r.bucket === "hold-variance" ||
+          r.bucket === "hold-missing-2b"
+      );
+    }
+    if (itcFilter === "blocked") {
+      return gst.rows.filter(
+        (r) => r.bucket === "blocked-gstin" || r.bucket === "blocked-17-5"
       );
     }
     return gst.rows.filter((r) => r.bucket === itcFilter);
@@ -121,7 +129,7 @@ export function ComplianceHub() {
             {formatINR(gst.heldItc)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            Excluded until verified
+            Variance, no PO, or missing 2B
           </p>
         </div>
         <div className="rounded-[18px] border border-clay-border bg-clay-soft/60 p-4 shadow-xs">
@@ -130,7 +138,7 @@ export function ComplianceHub() {
             {formatINR(gst.blockedItc)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            Missing / invalid GSTIN
+            Missing GSTIN / Sec 17(5)
           </p>
         </div>
         <div className="col-span-2 rounded-[18px] border border-accent-border bg-accent-soft/65 p-4 shadow-xs lg:col-span-1">
@@ -213,19 +221,26 @@ export function ComplianceHub() {
               active={itcFilter === "held"}
               count={
                 gst.rows.filter(
-                  (r) => r.bucket === "hold-no-po" || r.bucket === "hold-variance"
+                  (r) =>
+                    r.bucket === "hold-no-po" ||
+                    r.bucket === "hold-variance" ||
+                    r.bucket === "hold-missing-2b"
                 ).length
               }
               onClick={() => setItcFilter("held")}
             >
-              Held (No PO / Variance)
+              Held (2B / Variance)
             </Chip>
             <Chip
-              active={itcFilter === "blocked-gstin"}
-              count={gst.rows.filter((r) => r.bucket === "blocked-gstin").length}
-              onClick={() => setItcFilter("blocked-gstin")}
+              active={itcFilter === "blocked"}
+              count={
+                gst.rows.filter(
+                  (r) => r.bucket === "blocked-gstin" || r.bucket === "blocked-17-5"
+                ).length
+              }
+              onClick={() => setItcFilter("blocked")}
             >
-              Blocked GSTIN
+              Blocked (GSTIN / 17(5))
             </Chip>
           </div>
 
@@ -278,7 +293,8 @@ export function ComplianceHub() {
                           tone={
                             row.bucket === "eligible"
                               ? "success"
-                              : row.bucket === "blocked-gstin"
+                              : row.bucket === "blocked-gstin" ||
+                                row.bucket === "blocked-17-5"
                               ? "danger"
                               : "warning"
                           }
@@ -288,9 +304,17 @@ export function ComplianceHub() {
                             <>
                               <ShieldCheck className="h-3 w-3" /> Eligible
                             </>
+                          ) : row.bucket === "blocked-17-5" ? (
+                            <>
+                              <Ban className="h-3 w-3" /> Blocked 17(5)
+                            </>
                           ) : row.bucket === "blocked-gstin" ? (
                             <>
                               <Ban className="h-3 w-3" /> Blocked
+                            </>
+                          ) : row.bucket === "hold-missing-2b" ? (
+                            <>
+                              <AlertTriangle className="h-3 w-3" /> Missing 2B
                             </>
                           ) : (
                             <>
@@ -345,6 +369,7 @@ export function ComplianceHub() {
                     <th className="px-4 py-3">Vendor / Invoice</th>
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3">Section</th>
+                    <th className="px-4 py-3">Run ID</th>
                     <th className="px-4 py-3 text-right">Taxable</th>
                     <th className="px-4 py-3 text-right">TDS Rate</th>
                     <th className="px-4 py-3 text-right">TDS Amount</th>
@@ -372,6 +397,15 @@ export function ComplianceHub() {
                         <Badge tone={r.ratePct > 0 ? "amber" : "neutral"}>
                           {r.section}
                         </Badge>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                        {r.runNo ? (
+                          <Badge tone="accent" className="tabular-nums">
+                            {r.runNo}
+                          </Badge>
+                        ) : (
+                          <span className="text-subtle">Preview</span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <Amount value={r.invoice.taxableAmount} className="text-ink-secondary" />

@@ -15,7 +15,7 @@ export type ApStatus =
   | "Overdue"
   | "Rejected";
 
-export type ArStatus = "Sent" | "Partially Paid" | "Paid" | "Overdue";
+export type ArStatus = "Draft" | "Sent" | "Partially Paid" | "Paid" | "Overdue";
 
 export type ApprovalLevel = "Auto" | "Manager" | "Finance Head";
 

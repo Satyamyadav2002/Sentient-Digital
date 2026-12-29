@@ -18,6 +18,7 @@ import {
   computeDashboardMetrics,
   computeGstSummary,
   computeTdsRegister,
+  getArOverdueDays,
   getPoMatchMeta,
 } from "@/lib/finance";
 import { formatINR } from "@/lib/format";
@@ -61,7 +62,7 @@ export function HeroWorkbench() {
     (m) => m.status === "suggested" || m.status === "unmatched"
   );
   const overdueAr = arInvoices.filter(
-    (i) => i.status !== "Paid" && i.daysOverdue > 0
+    (i) => i.status !== "Paid" && i.status !== "Draft" && getArOverdueDays(i) > 0
   );
   const gst = computeGstSummary(apInvoices, arInvoices);
   const tds = computeTdsRegister(apInvoices, paymentRuns);
@@ -293,6 +294,7 @@ export function HeroWorkbench() {
           <div className="space-y-2">
             {overdueAr.slice(0, 4).map((inv) => {
               const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+              const overdueDays = getArOverdueDays(inv);
               return (
                 <div
                   key={inv.id}
@@ -304,10 +306,10 @@ export function HeroWorkbench() {
                         {inv.customer}
                       </p>
                       <Badge
-                        tone={inv.daysOverdue > 30 ? "danger" : "warning"}
+                        tone={overdueDays > 30 ? "danger" : "warning"}
                         className="shrink-0 px-2 py-0 text-[10px] tabular-nums"
                       >
-                        {inv.daysOverdue}d overdue
+                        {overdueDays}d overdue
                       </Badge>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-muted tabular-nums">

@@ -208,10 +208,17 @@ export function MisReport() {
                       <label className="inline-flex items-center gap-1.5 text-muted">
                         Budget:
                         <input
+                          key={`${row.category}-${row.budget}`}
                           type="number"
                           min={0}
                           step={5000}
                           defaultValue={row.budget}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              e.currentTarget.blur();
+                            }
+                          }}
                           onBlur={(e) => {
                             const val = Number(e.target.value);
                             if (Number.isFinite(val) && val !== row.budget) {
@@ -466,10 +473,12 @@ export function MisReport() {
                   <div className="rounded-[12px] border border-amber-border bg-amber-soft/55 px-3 py-2">
                     <p className="text-[11px] font-medium text-amber">Held ITC</p>
                     <Amount value={summary.heldItc} className="text-sm font-semibold text-ink" />
+                    <p className="text-[10px] text-muted">Variance / missing 2B</p>
                   </div>
                   <div className="rounded-[12px] border border-clay-border bg-clay-soft/55 px-3 py-2">
                     <p className="text-[11px] font-medium text-clay">Blocked ITC</p>
                     <Amount value={summary.blockedItc} className="text-sm font-semibold text-ink" />
+                    <p className="text-[10px] text-muted">GSTIN / Sec 17(5)</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between rounded-[14px] border border-accent-border bg-accent-soft/55 p-3.5">

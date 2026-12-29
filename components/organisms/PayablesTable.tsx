@@ -17,6 +17,7 @@ import {
   buildApCsv,
   buildTallyXml,
   calculateGst,
+  findDuplicateApInvoice,
   getTodayIso,
   runInvoiceValidation,
   SIMULATED_VENDOR_TEMPLATES,
@@ -90,6 +91,7 @@ export function PayablesTable() {
 
   const [captureStage, setCaptureStage] = useState<number>(-1); // -1 idle, 0..3 running, 4 done
   const [capturing, setCapturing] = useState(false);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
   const [form, setForm] = useState(emptyManualForm);
 
   const combinedSearch = (localSearch || globalSearch).trim().toLowerCase();
@@ -248,6 +250,7 @@ export function PayablesTable() {
 
   const handleSubmitNew = (e: React.FormEvent) => {
     e.preventDefault();
+    setDuplicateError(null);
     if (!form.vendor.trim() || !form.invoiceNo.trim() || liveTaxable <= 0) {
       pushToast({
         title: "Missing required fields",
@@ -256,9 +259,23 @@ export function PayablesTable() {
       });
       return;
     }
+    if (!form.dueDate.trim()) {
+      pushToast({
+        title: "Due date required",
+        description: "Please select a due date before saving this vendor invoice.",
+        tone: "warning",
+      });
+      return;
+    }
+    const dup = findDuplicateApInvoice(apInvoices, {
+      vendor: form.vendor.trim(),
+      invoiceNo: form.invoiceNo.trim(),
+      taxableAmount: liveTaxable,
+      issueDate: form.issueDate,
+    });
     const hasPo = form.poNumber.trim().length > 0;
     const hasGrn = form.grnNumber.trim().length > 0;
-    addApInvoice({
+    const saved = addApInvoice({
       vendor: form.vendor.trim(),
       vendorEmail: form.vendorEmail.trim(),
       gstin: form.gstin.trim().toUpperCase(),
@@ -275,8 +292,17 @@ export function PayablesTable() {
       confidence: form.source === "ai-capture" ? form.confidence : null,
       lineDescription: form.lineDescription.trim(),
     });
+    if (!saved) {
+      setDuplicateError(
+        dup
+          ? `${dup.reason}. Submission blocked and flagged in Risk Watch.`
+          : "Duplicate vendor invoice detected. Submission blocked and flagged in Risk Watch."
+      );
+      return;
+    }
     setAddOpen(false);
     setCaptureStage(-1);
+    setDuplicateError(null);
     setForm(emptyManualForm());
   };
 
@@ -324,6 +350,7 @@ export function PayablesTable() {
               onClick={() => {
                 setForm(emptyManualForm());
                 setCaptureStage(-1);
+                setDuplicateError(null);
                 setAddOpen(true);
               }}
             >
@@ -487,6 +514,15 @@ export function PayablesTable() {
           </div>
 
           <form id="add-ap-form" onSubmit={handleSubmitNew} className="space-y-4">
+            {duplicateError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-[12px] border border-danger-border bg-danger-soft/80 px-3.5 py-2.5 text-xs font-medium text-danger-dark"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{duplicateError}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-xs">
               <span className="text-muted">Entry mode</span>
               {form.source === "ai-capture" && form.confidence !== null ? (
@@ -604,8 +640,9 @@ export function PayablesTable() {
                 onChange={(e) => setForm({ ...form, issueDate: e.target.value })}
               />
               <Input
-                label="Due date (optional)"
+                label="Due date"
                 type="date"
+                required
                 value={form.dueDate}
                 onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
               />

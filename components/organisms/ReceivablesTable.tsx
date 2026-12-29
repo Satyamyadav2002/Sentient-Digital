@@ -20,6 +20,7 @@ import {
   computeArAging,
   computeCustomerScore,
   generateReminderDraft,
+  getArOverdueDays,
   slugifyParty,
 } from "@/lib/finance";
 import { ArInvoice } from "@/lib/types";
@@ -43,6 +44,7 @@ export function ReceivablesTable() {
   const settings = useFinanceStore((s) => s.settings);
   const globalSearch = useFinanceStore((s) => s.globalSearch);
   const addArInvoice = useFinanceStore((s) => s.addArInvoice);
+  const issueDraftArInvoice = useFinanceStore((s) => s.issueDraftArInvoice);
   const sendArReminder = useFinanceStore((s) => s.sendArReminder);
   const recordArPayment = useFinanceStore((s) => s.recordArPayment);
   const pausedCustomers = useFinanceStore((s) => s.pausedCollectionCustomers);
@@ -52,11 +54,22 @@ export function ReceivablesTable() {
   const [localSearch, setLocalSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
 
-  // Modals
-  const [reminderTarget, setReminderTarget] = useState<ArInvoice | null>(null);
+  // Modals (store IDs so live updates immediately reflect inside open panels)
+  const [reminderTargetId, setReminderTargetId] = useState<string | null>(null);
   const [reminderChannel, setReminderChannel] = useState<"Email" | "WhatsApp">("Email");
-  const [paymentTarget, setPaymentTarget] = useState<ArInvoice | null>(null);
-  const [complianceTarget, setComplianceTarget] = useState<ArInvoice | null>(null);
+  const [reminderStage, setReminderStage] = useState<"day1" | "day7" | "day15">("day1");
+  const [paymentTargetId, setPaymentTargetId] = useState<string | null>(null);
+  const [complianceTargetId, setComplianceTargetId] = useState<string | null>(null);
+
+  const reminderTarget = reminderTargetId
+    ? arInvoices.find((i) => i.id === reminderTargetId) ?? null
+    : null;
+  const paymentTarget = paymentTargetId
+    ? arInvoices.find((i) => i.id === paymentTargetId) ?? null
+    : null;
+  const complianceTarget = complianceTargetId
+    ? arInvoices.find((i) => i.id === complianceTargetId) ?? null
+    : null;
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"NEFT" | "RTGS" | "IMPS" | "UPI">("NEFT");
   const [createOpen, setCreateOpen] = useState(false);
@@ -92,7 +105,8 @@ export function ReceivablesTable() {
         reminderTarget,
         reminderChannel,
         settings.reminderTone,
-        settings.companyName
+        settings.companyName,
+        reminderStage
       )
     : null;
 
@@ -197,7 +211,7 @@ export function ReceivablesTable() {
         <FilterBar
           value={statusFilter}
           onChange={setStatusFilter}
-          options={["All", "Overdue", "Partially Paid", "Sent", "Paid"].map(
+          options={["All", "Draft", "Overdue", "Partially Paid", "Sent", "Paid"].map(
             (s) => ({
               value: s,
               label: s,
@@ -237,6 +251,7 @@ export function ReceivablesTable() {
               <tbody>
                 {filtered.map((inv) => {
                   const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+                  const overdueDays = getArOverdueDays(inv);
                   const custInvoices = arInvoices.filter((x) => x.customer === inv.customer);
                   const score = computeCustomerScore(custInvoices);
                   const isPaused = pausedCustomers.includes(inv.customer);
@@ -264,9 +279,24 @@ export function ReceivablesTable() {
                         </div>
                         <p className="mt-0.5 text-xs text-muted tabular-nums">
                           {inv.invoiceNo} · {inv.description}
-                          {inv.eInvoiceIrn ? " · IRN ✓" : ""}
+                          {inv.status === "Draft" ? " · Excluded from AR/GST totals" : ""}
                           {inv.promiseToPayDate ? ` · PTP ${formatShortDate(inv.promiseToPayDate)}` : ""}
                         </p>
+                        {(inv.eInvoiceIrn || inv.ewayBill) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] tabular-nums">
+                            {inv.eInvoiceIrn && (
+                              <span className="inline-flex items-center gap-1 rounded border border-success-border bg-success-soft/70 px-1.5 py-0.5 font-mono text-success-dark">
+                                <QrCode className="h-3 w-3" />
+                                IRN {inv.eInvoiceIrn.slice(0, 12)}…
+                              </span>
+                            )}
+                            {inv.ewayBill && (
+                              <span className="inline-flex items-center gap-1 rounded border border-amber-border bg-amber-soft/70 px-1.5 py-0.5 font-medium text-amber">
+                                EWB {inv.ewayBill.number} · valid {formatShortDate(inv.ewayBill.validUntil)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-ink-secondary whitespace-nowrap tabular-nums">
                         <div>{formatShortDate(inv.issueDate)}</div>
@@ -284,9 +314,9 @@ export function ReceivablesTable() {
                         />
                       </td>
                       <td className="px-4 py-3.5 text-center text-xs tabular-nums">
-                        {inv.daysOverdue > 0 && inv.status !== "Paid" ? (
-                          <Badge tone={inv.daysOverdue > 30 ? "danger" : "warning"}>
-                            {inv.daysOverdue}d
+                        {overdueDays > 0 && inv.status !== "Paid" && inv.status !== "Draft" ? (
+                          <Badge tone={overdueDays > 30 ? "danger" : "warning"}>
+                            {overdueDays}d
                           </Badge>
                         ) : (
                           <span className="text-subtle">—</span>
@@ -313,12 +343,19 @@ export function ReceivablesTable() {
                             size="sm"
                             variant="secondary"
                             title="E-Invoice IRN, E-Way Bill & Promise-to-Pay"
-                            onClick={() => setComplianceTarget(inv)}
+                            onClick={() => setComplianceTargetId(inv.id)}
                             leftIcon={<QrCode className="h-3 w-3" />}
                           >
                             IRN
                           </Button>
-                          {inv.status !== "Paid" ? (
+                          {inv.status === "Draft" ? (
+                            <Button
+                              size="sm"
+                              onClick={() => issueDraftArInvoice(inv.id)}
+                            >
+                              Issue invoice
+                            </Button>
+                          ) : inv.status !== "Paid" ? (
                             <>
                               <Button
                                 size="sm"
@@ -336,8 +373,15 @@ export function ReceivablesTable() {
                                 size="sm"
                                 variant="secondary"
                                 onClick={() => {
-                                  setReminderTarget(inv);
+                                  setReminderTargetId(inv.id);
                                   setReminderChannel("Email");
+                                  setReminderStage(
+                                    overdueDays > 14
+                                      ? "day15"
+                                      : overdueDays > 6
+                                      ? "day7"
+                                      : "day1"
+                                  );
                                 }}
                                 leftIcon={<Send className="h-3 w-3" />}
                               >
@@ -347,7 +391,7 @@ export function ReceivablesTable() {
                                 size="sm"
                                 variant="success"
                                 onClick={() => {
-                                  setPaymentTarget(inv);
+                                  setPaymentTargetId(inv.id);
                                   setPaymentAmount(String(balance));
                                 }}
                                 leftIcon={<IndianRupee className="h-3 w-3" />}
@@ -374,24 +418,24 @@ export function ReceivablesTable() {
       {/* Send Reminder Modal */}
       <Modal
         open={Boolean(reminderTarget)}
-        onClose={() => setReminderTarget(null)}
+        onClose={() => setReminderTargetId(null)}
         title="Send payment reminder"
         description={
           reminderTarget
-            ? `Drafted message (${settings.reminderTone} tone) for ${reminderTarget.customer}.`
+            ? `Drafted message (${reminderStage === "day1" ? "Day 1 · Polite" : reminderStage === "day7" ? "Day 7 · Firm" : "Day 15 · Final Escalation"}) for ${reminderTarget.customer}.`
             : undefined
         }
         maxWidth="md"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setReminderTarget(null)}>
+            <Button variant="secondary" onClick={() => setReminderTargetId(null)}>
               Cancel
             </Button>
             <Button
               onClick={() => {
                 if (reminderTarget) {
                   sendArReminder(reminderTarget.id, reminderChannel);
-                  setReminderTarget(null);
+                  setReminderTargetId(null);
                 }
               }}
               leftIcon={<Send className="h-3.5 w-3.5" />}
@@ -440,16 +484,49 @@ export function ReceivablesTable() {
                 {draft.body}
               </pre>
             </div>
-            <div className="grid grid-cols-3 gap-2 rounded-[12px] border border-hairline bg-surface p-2.5 text-[11px]">
-              <div className={reminderTarget.daysOverdue <= 6 ? "rounded-lg bg-accent-soft p-2 font-medium text-accent" : "p-2 text-muted"}>
+            <div className="grid grid-cols-3 gap-2 rounded-[12px] border border-hairline bg-surface p-1.5 text-[11px]" role="tablist" aria-label="Reminder cadence stage">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reminderStage === "day1"}
+                onClick={() => setReminderStage("day1")}
+                className={cn(
+                  "rounded-lg p-2 text-center font-medium transition-colors",
+                  reminderStage === "day1"
+                    ? "bg-accent-soft text-accent font-semibold"
+                    : "text-muted hover:bg-canvas"
+                )}
+              >
                 Day 1 · Polite
-              </div>
-              <div className={reminderTarget.daysOverdue > 6 && reminderTarget.daysOverdue <= 14 ? "rounded-lg bg-amber-soft p-2 font-medium text-amber" : "p-2 text-muted"}>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reminderStage === "day7"}
+                onClick={() => setReminderStage("day7")}
+                className={cn(
+                  "rounded-lg p-2 text-center font-medium transition-colors",
+                  reminderStage === "day7"
+                    ? "bg-amber-soft text-amber font-semibold"
+                    : "text-muted hover:bg-canvas"
+                )}
+              >
                 Day 7 · Firm
-              </div>
-              <div className={reminderTarget.daysOverdue > 14 ? "rounded-lg bg-danger-soft p-2 font-medium text-danger-dark" : "p-2 text-muted"}>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reminderStage === "day15"}
+                onClick={() => setReminderStage("day15")}
+                className={cn(
+                  "rounded-lg p-2 text-center font-medium transition-colors",
+                  reminderStage === "day15"
+                    ? "bg-danger-soft text-danger-dark font-semibold"
+                    : "text-muted hover:bg-canvas"
+                )}
+              >
                 Day 15 · Escalate
-              </div>
+              </button>
             </div>
             <p className="text-[11px] text-subtle">
               Simulated send: updates last-reminder timestamp and activity feed immediately.
@@ -461,7 +538,7 @@ export function ReceivablesTable() {
       {/* Record Payment Modal */}
       <Modal
         open={Boolean(paymentTarget)}
-        onClose={() => setPaymentTarget(null)}
+        onClose={() => setPaymentTargetId(null)}
         title="Record customer payment"
         description={
           paymentTarget
@@ -473,7 +550,7 @@ export function ReceivablesTable() {
         maxWidth="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPaymentTarget(null)}>
+            <Button variant="secondary" onClick={() => setPaymentTargetId(null)}>
               Cancel
             </Button>
             <Button
@@ -485,7 +562,7 @@ export function ReceivablesTable() {
                     Number(paymentAmount) || 0,
                     paymentMethod
                   );
-                  setPaymentTarget(null);
+                  setPaymentTargetId(null);
                 }
               }}
             >
@@ -613,7 +690,7 @@ export function ReceivablesTable() {
 
       <EInvoiceModal
         invoice={complianceTarget}
-        onClose={() => setComplianceTarget(null)}
+        onClose={() => setComplianceTargetId(null)}
       />
     </div>
   );

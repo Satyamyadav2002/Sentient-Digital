@@ -3,18 +3,54 @@
 import React, { useMemo, useState } from "react";
 import { Download, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useFinanceStore } from "@/lib/store";
-import { getTodayIso, parseImportCsv, SAMPLE_IMPORT_CSV } from "@/lib/finance";
+import {
+  findDuplicateApInvoice,
+  getTodayIso,
+  parseImportCsv,
+  SAMPLE_IMPORT_CSV,
+} from "@/lib/finance";
 import { downloadFile, formatINR } from "@/lib/format";
 import { Button } from "@/components/atoms/Button";
 import { Badge } from "@/components/atoms/Badge";
 
 export function CsvImportTab() {
+  const apInvoices = useFinanceStore((s) => s.apInvoices);
   const addApInvoice = useFinanceStore((s) => s.addApInvoice);
   const pushToast = useFinanceStore((s) => s.pushToast);
 
   const [rawCsv, setRawCsv] = useState(SAMPLE_IMPORT_CSV);
   const parsed = useMemo(() => parseImportCsv(rawCsv), [rawCsv]);
-  const validRows = parsed.filter((r) => r.valid);
+  const previewRows = useMemo(() => {
+    const today = getTodayIso();
+    const seenBatch: { vendor: string; invoiceNo: string; taxableAmount: number; issueDate: string }[] = [];
+    return parsed.map((row) => {
+      if (!row.valid) return { ...row, duplicateReason: undefined as string | undefined };
+      const dupLedger = findDuplicateApInvoice(apInvoices, {
+        vendor: row.vendor,
+        invoiceNo: row.invoiceNo,
+        taxableAmount: row.taxableAmount,
+        issueDate: today,
+      });
+      const dupBatch = seenBatch.find(
+        (b) =>
+          b.vendor.toLowerCase() === row.vendor.trim().toLowerCase() &&
+          (b.invoiceNo.toLowerCase() === row.invoiceNo.trim().toLowerCase() ||
+            (Math.round(b.taxableAmount) === Math.round(row.taxableAmount) &&
+              b.issueDate === today))
+      );
+      seenBatch.push({
+        vendor: row.vendor.trim(),
+        invoiceNo: row.invoiceNo.trim(),
+        taxableAmount: row.taxableAmount,
+        issueDate: today,
+      });
+      return {
+        ...row,
+        duplicateReason: dupLedger?.reason ?? (dupBatch ? "Duplicate row within CSV batch" : undefined),
+      };
+    });
+  }, [parsed, apInvoices]);
+  const validRows = previewRows.filter((r) => r.valid);
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -28,8 +64,10 @@ export function CsvImportTab() {
 
   const handleImport = () => {
     if (validRows.length === 0) return;
+    let imported = 0;
+    let blocked = 0;
     for (const row of validRows) {
-      addApInvoice({
+      const saved = addApInvoice({
         vendor: row.vendor,
         vendorEmail: "",
         gstin: row.gstin,
@@ -46,11 +84,19 @@ export function CsvImportTab() {
         confidence: null,
         lineDescription: row.description,
       });
+      if (saved) imported += 1;
+      else blocked += 1;
     }
     pushToast({
-      title: `Imported ${validRows.length} vendor bill${validRows.length === 1 ? "" : "s"}`,
-      description: "Rows without PO remain strictly 'No PO / Unmatched'",
-      tone: "success",
+      title:
+        blocked > 0
+          ? `Imported ${imported}, blocked ${blocked} duplicate${blocked === 1 ? "" : "s"}`
+          : `Imported ${imported} vendor bill${imported === 1 ? "" : "s"}`,
+      description:
+        blocked > 0
+          ? "Blocked duplicates were logged as Risk Watch flags."
+          : "Rows without PO remain strictly 'No PO / Unmatched'",
+      tone: blocked > 0 ? "warning" : "success",
     });
   };
 
@@ -109,16 +155,22 @@ export function CsvImportTab() {
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline/70">
-            {parsed.map((row, i) => (
+            {previewRows.map((row, i) => (
               <tr key={`${row.invoiceNo}-${i}`}>
                 <td className="px-4 py-2.5">
-                  {row.valid ? (
-                    <Badge tone="success">
-                      <CheckCircle2 className="h-3 w-3" /> Ready
-                    </Badge>
-                  ) : (
+                  {!row.valid ? (
                     <Badge tone="danger">
                       <AlertTriangle className="h-3 w-3" /> Error
+                    </Badge>
+                  ) : row.duplicateReason ? (
+                    <span title={row.duplicateReason}>
+                      <Badge tone="danger">
+                        <AlertTriangle className="h-3 w-3" /> Duplicate
+                      </Badge>
+                    </span>
+                  ) : (
+                    <Badge tone="success">
+                      <CheckCircle2 className="h-3 w-3" /> Ready
                     </Badge>
                   )}
                 </td>

@@ -32,6 +32,8 @@ export function apStatusTone(status: ApStatus): BadgeTone {
 
 export function arStatusTone(status: ArStatus): BadgeTone {
   switch (status) {
+    case "Draft":
+      return "neutral";
     case "Paid":
       return "success";
     case "Sent":

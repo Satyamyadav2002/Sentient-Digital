@@ -805,7 +805,12 @@ export function LandingPage() {
                           {s.name} (Active Demo)
                         </Link>
                       ) : (
-                        <span className="text-subtle">{s.name}</span>
+                        <span className="inline-flex cursor-default items-center gap-2 text-subtle select-none">
+                          <span>{s.name}</span>
+                          <span className="rounded border border-hairline bg-canvas px-1.5 py-px text-[10px] font-medium text-muted">
+                            Planned
+                          </span>
+                        </span>
                       )}
                     </li>
                   ))}

@@ -58,12 +58,13 @@ export default function WhatsappAssistantPage() {
         taxableAmount: taxable,
         gstRate: 18,
         dueDate: "2027-01-25",
+        status: "Draft",
       });
       addWhatsappMessage({
         role: "bot",
-        text: `Done! Draft customer invoice ${created.invoiceNo} ban gaya hai:\n• Customer: ${customer}\n• Taxable: ${formatINR(taxable)} (+18% GST = ${formatINR(created.totalAmount)})`,
+        text: `Done! Draft customer invoice ${created.invoiceNo} save ho gaya hai (AR/Aging/Output GST mein tab tak count nahi hoga jab tak aap Receivables se Issue na karein):\n• Customer: ${customer}\n• Taxable: ${formatINR(taxable)} (+18% GST = ${formatINR(created.totalAmount)})\n• Status: Draft`,
         linkHref: "/receivables",
-        linkLabel: "Open Receivables →",
+        linkLabel: "Issue in Receivables →",
       });
       return;
     }
@@ -105,9 +106,13 @@ export default function WhatsappAssistantPage() {
       settings,
     });
     if (lower.includes("receiv") || lower.includes("overdue") || lower.includes("lena")) {
+      const draftNote =
+        metrics.draftArCount > 0
+          ? `\n• Drafts excluded: ${metrics.draftArCount} draft invoice${metrics.draftArCount === 1 ? "" : "s"}`
+          : "";
       addWhatsappMessage({
         role: "bot",
-        text: `Total overdue receivables: ${formatINR(metrics.overdueAr)} (${metrics.overdueArCount} accounts overdue across ${metrics.arCount} total invoices).`,
+        text: `Total receivables (open issued): ${formatINR(metrics.totalReceivables)} across ${metrics.arCount} issued invoices.\n• Overdue: ${formatINR(metrics.overdueAr)} (${metrics.overdueArCount} accounts)${draftNote}`,
         linkHref: "/receivables",
         linkLabel: "View AR Aging →",
       });

@@ -27,6 +27,7 @@ import { createInitialSeedState } from "./seed";
 import {
   calculateGst,
   EXPENSE_POLICY_LIMITS,
+  findDuplicateApInvoice,
   generateMockEwayBill,
   generateMockIrn,
   getApprovalLevel,
@@ -72,7 +73,7 @@ export interface FinanceStore extends FinanceStateData {
     source?: "manual" | "ai-capture";
     confidence: number | null;
     lineDescription: string;
-  }) => ApInvoice;
+  }) => ApInvoice | null;
   approveApInvoice: (id: string, note?: string) => void;
   bulkApproveAp: (ids: string[]) => void;
   rejectApInvoice: (id: string, reason?: string) => void;
@@ -95,7 +96,9 @@ export interface FinanceStore extends FinanceStateData {
     taxableAmount: number;
     gstRate: number;
     dueDate: string;
+    status?: "Draft" | "Sent";
   }) => ArInvoice;
+  issueDraftArInvoice: (id: string) => void;
   sendArReminder: (id: string, channel: "Email" | "WhatsApp") => void;
   recordArPayment: (
     id: string,
@@ -209,6 +212,56 @@ export const useFinanceStore = create<FinanceStore>()(
 
       addApInvoice: (input) => {
         const state = get();
+        const duplicate = findDuplicateApInvoice(state.apInvoices, {
+          vendor: input.vendor,
+          invoiceNo: input.invoiceNo,
+          taxableAmount: input.taxableAmount,
+          issueDate: input.issueDate,
+        });
+        if (duplicate) {
+          const ts = nowIso();
+          const flagId = `rf-dup-blocked-${duplicate.match.id}-${input.invoiceNo
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "")}`;
+          const newFlag = {
+            id: flagId,
+            type: "duplicate-invoice" as const,
+            severity: "high" as const,
+            title: `Blocked duplicate bill — ${input.vendor.trim()}`,
+            detail: `${duplicate.reason}. Attempted re-entry blocked before posting to Payables.`,
+            entityHref: `/invoices/${duplicate.match.id}`,
+            status: "Open" as const,
+            createdAt: ts,
+          };
+          set((s) => ({
+            riskFlags: [
+              newFlag,
+              ...s.riskFlags.filter((f) => f.id !== flagId),
+            ],
+            activities: [
+              {
+                id: uid("act"),
+                timestamp: ts,
+                actor: "Duplicate Guard",
+                title: `Duplicate invoice blocked — ${input.vendor.trim()}`,
+                description: `${duplicate.reason} · Risk flag created`,
+                module: "Risk",
+                tone: "danger",
+                href: "/risk",
+              },
+              ...s.activities.slice(0, 199),
+            ],
+            lastUpdated: ts,
+          }));
+          get().pushToast({
+            title: "Duplicate invoice blocked",
+            description: `${duplicate.reason}. A Risk Watch flag has been created.`,
+            tone: "danger",
+          });
+          return null;
+        }
+
         const gst = calculateGst(input.taxableAmount, input.gstRate);
         const approvalLevel = getApprovalLevel(gst.totalAmount, state.settings);
         const existingNos = state.apInvoices.map((i) => i.invoiceNo);
@@ -708,6 +761,7 @@ export const useFinanceStore = create<FinanceStore>()(
         const invoiceNo = `SD/26-27/${nextNum}`;
         const id = `ar-${nextNum}`;
         const gst = calculateGst(input.taxableAmount, input.gstRate);
+        const arStatus = input.status ?? "Sent";
         const invoice: ArInvoice = {
           id,
           invoiceNo,
@@ -725,16 +779,19 @@ export const useFinanceStore = create<FinanceStore>()(
           paidAmount: 0,
           gstRate: input.gstRate,
           daysOverdue: 0,
-          status: "Sent",
+          status: arStatus,
           payments: [],
           timeline: [
             {
               id: uid("tl"),
               timestamp: nowIso(),
-              actor: "Billing Engine",
-              action: `Created & sent ${invoiceNo}`,
+              actor: arStatus === "Draft" ? "WhatsApp Desk" : "Billing Engine",
+              action:
+                arStatus === "Draft"
+                  ? `Drafted ${invoiceNo} (excluded from totals until issued)`
+                  : `Created & sent ${invoiceNo}`,
               detail: `GST ${input.gstRate}% applied · Due ${formatShortDate(input.dueDate)}`,
-              tone: "accent",
+              tone: arStatus === "Draft" ? "neutral" : "accent",
             },
           ],
         };
@@ -744,10 +801,15 @@ export const useFinanceStore = create<FinanceStore>()(
             {
               id: uid("act"),
               timestamp: nowIso(),
-              title: `Customer invoice created — ${input.customer}`,
-              description: `${invoiceNo} · ${formatINR(gst.totalAmount)}`,
+              title:
+                arStatus === "Draft"
+                  ? `Draft customer invoice saved — ${input.customer}`
+                  : `Customer invoice created — ${input.customer}`,
+              description: `${invoiceNo} · ${formatINR(gst.totalAmount)}${
+                arStatus === "Draft" ? " (Draft — excluded from AR/GST totals)" : ""
+              }`,
               module: "AR",
-              tone: "accent",
+              tone: arStatus === "Draft" ? "neutral" : "accent",
               href: "/receivables",
             },
             ...s.activities.slice(0, 199),
@@ -755,11 +817,64 @@ export const useFinanceStore = create<FinanceStore>()(
           lastUpdated: nowIso(),
         }));
         get().pushToast({
-          title: `Invoice ${invoiceNo} created`,
-          description: `${input.customer} · ${formatINR(gst.totalAmount)}`,
-          tone: "success",
+          title:
+            arStatus === "Draft"
+              ? `Draft ${invoiceNo} saved`
+              : `Invoice ${invoiceNo} created`,
+          description:
+            arStatus === "Draft"
+              ? `${input.customer} · Excluded from totals until issued`
+              : `${input.customer} · ${formatINR(gst.totalAmount)}`,
+          tone: arStatus === "Draft" ? "info" : "success",
         });
         return invoice;
+      },
+
+      issueDraftArInvoice: (id) => {
+        const inv = get().arInvoices.find((i) => i.id === id);
+        if (!inv || inv.status !== "Draft") return;
+        const ts = nowIso();
+        set((s) => ({
+          arInvoices: s.arInvoices.map((i) =>
+            i.id === id
+              ? {
+                  ...i,
+                  status: "Sent",
+                  issueDate: getTodayIso(),
+                  timeline: [
+                    ...i.timeline,
+                    {
+                      id: uid("tl"),
+                      timestamp: ts,
+                      actor: "Billing Engine",
+                      action: `Issued draft invoice ${i.invoiceNo}`,
+                      detail: "Now included in Receivables, Aging & Output GST",
+                      tone: "success",
+                    },
+                  ],
+                }
+              : i
+          ),
+          activities: [
+            {
+              id: uid("act"),
+              timestamp: ts,
+              actor: "Billing Engine",
+              title: `Issued customer invoice — ${inv.customer}`,
+              description: `${inv.invoiceNo} · ${formatINR(inv.totalAmount)} added to AR & GST`,
+              module: "AR",
+              tone: "success",
+              href: "/receivables",
+            },
+            ...s.activities.slice(0, 199),
+          ],
+          lastUpdated: ts,
+        }));
+        get().pushToast({
+          title: `Invoice ${inv.invoiceNo} issued`,
+          description: `${inv.customer} · Now counted in Receivables & Output GST`,
+          tone: "success",
+        });
       },
 
       sendArReminder: (id, channel) => {

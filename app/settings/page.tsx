@@ -172,16 +172,23 @@ export default function SettingsPage() {
           <div className="space-y-4">
             <Toggle
               checked={delegateApprovals}
-              onChange={setDelegateApprovals}
+              onChange={(next) => {
+                setDelegateApprovals(next);
+                updateSettings({ delegateApprovals: next, delegateTo });
+              }}
               label="Out of office / delegate approvals"
-              description="Shows a live delegation banner in the unified /approvals inbox."
+              description="Persists immediately and shows a live delegation banner in the unified /approvals inbox."
             />
             {delegateApprovals && (
               <div className="max-w-xs">
                 <Select
                   label="Delegate approvals to"
                   value={delegateTo}
-                  onChange={(e) => setDelegateTo(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setDelegateTo(next);
+                    updateSettings({ delegateApprovals, delegateTo: next });
+                  }}
                   options={[
                     { value: "Priya Nair (Controller)", label: "Priya Nair (Controller)" },
                     { value: "Meera Krishnan (VP Ops)", label: "Meera Krishnan (VP Ops)" },
